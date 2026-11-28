@@ -139,6 +139,7 @@ async function Plan({ userId, timeZone, week, planStatus }: PlanProps) {
       supabase
         .from("events")
         .select("category_id, start_at, end_at")
+        .eq("ignored", false)
         .lt("start_at", week.end.toISOString())
         .gt("end_at", week.start.toISOString()),
       supabase.from("user_settings").select("plan_calendar_id, log_calendar_id").maybeSingle(),

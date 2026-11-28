@@ -28,6 +28,7 @@ export async function loadCalendarData(userId: string, timeZone: string, week: C
       .select(
         "id, title, start_at, end_at, google_event_id, category_id, category:categories(name, color), calendar:tracked_calendars(google_calendar_id, name)"
       )
+      .eq("ignored", false)
       .lt("start_at", week.end.toISOString())
       .gt("end_at", week.start.toISOString()),
     // Groups with their categories: the popup's dropdown, and the colors for plan blocks

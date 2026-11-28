@@ -28,7 +28,8 @@ export async function approveCategories(assignments: Assignment[]): Promise<Inbo
       .from("events")
       .update({ category_id: categoryId })
       .in("id", eventIds)
-      .is("category_id", null);
+      .is("category_id", null)
+      .eq("ignored", false);
     if (error) {
       return { error: error.message };
     }
@@ -50,6 +51,29 @@ export async function undoCategories(eventIds: string[]): Promise<InboxResult> {
     return { error: error.message };
   }
 
+  revalidateOthers();
+  return {};
+}
+// Ignore events: they leave the Inbox and stop counting and showing anywhere.
+// Sync never writes this mark, so they stay ignored.
+export async function ignoreEvents(eventIds: string[]): Promise<InboxResult> {
+  return setIgnored(eventIds, true);
+}
+
+// Bring ignored events back: they count again, and go back to the Inbox if they have no category
+export async function unignoreEvents(eventIds: string[]): Promise<InboxResult> {
+  return setIgnored(eventIds, false);
+}
+
+async function setIgnored(eventIds: string[], ignored: boolean): Promise<InboxResult> {
+  if (eventIds.length === 0) {
+    return {};
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.from("events").update({ ignored }).in("id", eventIds);
+  if (error) {
+    return { error: error.message };
+  }
   revalidateOthers();
   return {};
 }
