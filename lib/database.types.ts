@@ -79,14 +79,14 @@ isOneToOne: false
                   ]
                 },"events": {
                   Row: {
-                    "category_id": string | null,"created_at": string,"end_at": string,"google_event_id": string,"id": string,"ignored": boolean,"start_at": string,"title": string | null,"tracked_calendar_id": string,"user_id": string
+                    "category_id": string | null,"created_at": string,"end_at": string,"google_event_id": string,"id": string,"start_at": string,"title": string | null,"tracked_calendar_id": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "category_id"?: string | null,"created_at"?: string,"end_at": string,"google_event_id": string,"id"?: string,"ignored"?: boolean,"start_at": string,"title"?: string | null,"tracked_calendar_id": string,"user_id"?: string
+                    "category_id"?: string | null,"created_at"?: string,"end_at": string,"google_event_id": string,"id"?: string,"start_at": string,"title"?: string | null,"tracked_calendar_id": string,"user_id"?: string
                   }
                   Update: {
-                    "category_id"?: string | null,"created_at"?: string,"end_at"?: string,"google_event_id"?: string,"id"?: string,"ignored"?: boolean,"start_at"?: string,"title"?: string | null,"tracked_calendar_id"?: string,"user_id"?: string
+                    "category_id"?: string | null,"created_at"?: string,"end_at"?: string,"google_event_id"?: string,"id"?: string,"start_at"?: string,"title"?: string | null,"tracked_calendar_id"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {
