@@ -34,8 +34,7 @@ export default async function AppHeader({ email }: AppHeaderProps) {
   const { count } = await supabase
     .from("events")
     .select("id", { count: "exact", head: true })
-    .is("category_id", null)
-    .eq("ignored", false);
+    .is("category_id", null);
   const toSort = count ?? 0;
 
   const badge =

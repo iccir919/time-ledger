@@ -37,7 +37,6 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
       supabase
         .from("events")
         .select("category_id, start_at, end_at")
-        .eq("ignored", false)
         .lt("start_at", week.end.toISOString())
         .gt("end_at", week.start.toISOString()),
       supabase.from("tracked_calendars").select("id", { count: "exact", head: true }),

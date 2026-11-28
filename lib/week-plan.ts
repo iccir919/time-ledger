@@ -31,7 +31,6 @@ export async function loadWeekPlan(
     supabase
       .from("events")
       .select("category_id, start_at, end_at")
-      .eq("ignored", false)
       .lt("start_at", week.end.toISOString())
       .gt("end_at", week.start.toISOString()),
     supabase

@@ -5,7 +5,6 @@ import ReconnectGoogle from "@/components/reconnect-google";
 import { formatHours, hoursBetween } from "@/lib/hours";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
 import { formatWeekRange, getWeek } from "@/lib/week";
-import IgnoredList from "./ignored-list";
 import InboxWeek, { type InboxCategoryGroup, type InboxRow } from "./inbox-week";
 
 // More than this many events to sort at once is unlikely; this keeps one page from getting huge
@@ -48,12 +47,7 @@ export default async function InboxPage() {
 
         {sync?.status === "reconnect" && <ReconnectGoogle />}
 
-        {sync?.status === "ok" && (
-          <>
-            <InboxList timeZone={sync.timeZone} />
-            <IgnoredEvents timeZone={sync.timeZone} />
-          </>
-        )}
+        {sync?.status === "ok" && <InboxList timeZone={sync.timeZone} />}
       </main>
     </div>
   );
@@ -77,7 +71,6 @@ async function InboxList({ timeZone }: { timeZone: string }) {
       .from("events")
       .select("id, title, start_at, end_at, calendar:tracked_calendars(name)")
       .is("category_id", null)
-      .eq("ignored", false)
       .order("start_at", { ascending: false })
       .limit(MAX_EVENTS),
     supabase
@@ -166,39 +159,6 @@ async function InboxList({ timeZone }: { timeZone: string }) {
         />
       ))}
     </div>
-  );
-}
-
-// How many ignored events to list at the bottom, at most (newest first)
-const MAX_IGNORED = 200;
-
-// Events you ignored, newest first, so one can be brought back. Left out when there are none.
-async function IgnoredEvents({ timeZone }: { timeZone: string }) {
-  const supabase = await createClient();
-  const { data, count, error } = await supabase
-    .from("events")
-    .select("id, title, start_at", { count: "exact" })
-    .eq("ignored", true)
-    .order("start_at", { ascending: false })
-    .limit(MAX_IGNORED);
-
-  if (error) {
-    throw new Error(error.message);
-  }
-  if (!count || data.length === 0) {
-    return null;
-  }
-
-  const day = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", month: "short", day: "numeric" });
-  return (
-    <IgnoredList
-      total={count}
-      events={data.map((event) => ({
-        id: event.id,
-        title: event.title ?? "(No title)",
-        when: day.format(new Date(event.start_at)),
-      }))}
-    />
   );
 }
 
