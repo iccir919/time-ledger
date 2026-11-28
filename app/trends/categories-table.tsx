@@ -6,7 +6,8 @@ import type { RangeKey, TrendCategory } from "@/lib/trends";
 import type { WeekPlan } from "@/lib/week-plan";
 import { useShowPlanned } from "./use-show-planned";
 
-const COLUMNS = "grid-cols-[minmax(0,1.4fr)_minmax(5rem,9rem)_6rem_4rem_minmax(0,2fr)]";
+// Category, This week, Weekly avg, Share, When. When gets the most room, with extra space before it.
+const COLUMNS = "grid-cols-[minmax(0,1fr)_7rem_6rem_4rem_minmax(0,2.2fr)]";
 
 // Each category's time this week (next to its weekly average, for comparing), its share of
 // all tracked time, and when in the day it happens (a small strip, midnight to midnight, with
@@ -61,21 +62,21 @@ export default function CategoriesTable({
 
       {/* Wide: a table, one column per number */}
       <div className="mt-3 hidden text-sm sm:block">
-        <div className={`grid ${COLUMNS} gap-3 border-b border-stone-100 pb-2 text-stone-500`}>
+        <div className={`grid ${COLUMNS} gap-4 border-b border-stone-100 pb-3 text-stone-500`}>
           <span>Category</span>
           <span className="text-right">This week</span>
           <span className="text-right">Weekly avg</span>
           <span className="text-right">Share</span>
-          <span>When</span>
+          <span className="pl-4">When</span>
         </div>
 
-        {categories.map((category, index) => {
+        {categories.map((category) => {
           const thisWeek = thisWeekOf(category);
           return (
             <Link
               key={category.id}
               href={`/trends/${category.id}?range=${range}`}
-              className={`-mx-2 grid ${COLUMNS} items-center gap-3 rounded-md border-b border-stone-100 px-2 py-2.5 hover:bg-stone-50`}
+              className={`-mx-2 grid ${COLUMNS} items-center gap-4 rounded-md border-b border-stone-100 px-2 py-3.5 hover:bg-stone-50`}
             >
               <span className="flex min-w-0 items-center gap-2">
                 <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: category.color }} />
@@ -89,10 +90,10 @@ export default function CategoriesTable({
               </span>
               <span className="text-right tabular-nums">{formatHours(category.weeklyAverage)}</span>
               <span className="text-right tabular-nums text-stone-500">{Math.round(category.share * 100)}%</span>
-              {/* The hour scale goes under the first strip, where it's easy to read the rest by */}
-              <span>
+              {/* Every strip gets its own hour scale, so each reads as a timeline */}
+              <span className="pl-4">
                 {whenStrip(category)}
-                {index === 0 && <span className="mt-1 block text-[11px] text-stone-400">{axis}</span>}
+                <span className="mt-1 block text-[11px] text-stone-400">{axis}</span>
               </span>
             </Link>
           );
@@ -102,7 +103,7 @@ export default function CategoriesTable({
       {/* Phones: each category stacked. Name and this week on top, the average and share
           under it, then the When strip across the full width. */}
       <div className="mt-2 sm:hidden">
-        {categories.map((category, index) => {
+        {categories.map((category) => {
           const thisWeek = thisWeekOf(category);
           return (
             <Link
@@ -129,7 +130,7 @@ export default function CategoriesTable({
                 )}
               </span>
               <span className="mt-2 block pl-4.5">{whenStrip(category)}</span>
-              {index === 0 && <span className="mt-1 block pl-4.5 text-[11px] text-stone-400">{axis}</span>}
+              <span className="mt-1 block pl-4.5 text-[11px] text-stone-400">{axis}</span>
             </Link>
           );
         })}

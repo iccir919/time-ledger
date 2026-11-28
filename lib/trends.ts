@@ -21,7 +21,7 @@ const HOUR = 60 * 60 * 1000;
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 // The range choices. A preset only shows once there's enough history to fill it.
-export type RangeKey = "4w" | "12w" | "year" | "all";
+export type RangeKey = "1w" | "4w" | "12w" | "year" | "all";
 
 export type TrendRange = { key: RangeKey; label: string };
 
@@ -145,14 +145,18 @@ export async function loadTrends(timeZone: string, requestedRange?: string): Pro
   const dataDays =
     Math.round((todayStart.getTime() - startOfDate(dataStart, timeZone).getTime()) / (24 * HOUR)) + 1;
 
-  // The ranges worth offering: a preset only once there's history to fill it, and "This year"
-  // only when it would show something "All time" doesn't
+  // The ranges worth offering, sized to the history there is: a preset only once there's more
+  // history than it covers (so it shows something "All time" doesn't). With 13 days of data,
+  // that's "1 week" and "All time"; "This year" only when the data starts before this year.
   const yearStart = format(startOfYear(todayStart), "yyyy-MM-dd");
   const ranges: TrendRange[] = [];
-  if (dataDays >= 28) {
+  if (dataDays > 7) {
+    ranges.push({ key: "1w", label: "1 week" });
+  }
+  if (dataDays > 28) {
     ranges.push({ key: "4w", label: "4 weeks" });
   }
-  if (dataDays >= 84) {
+  if (dataDays > 84) {
     ranges.push({ key: "12w", label: "12 weeks" });
   }
   if (dataStart < yearStart && dataDays > 84) {
@@ -160,10 +164,14 @@ export async function loadTrends(timeZone: string, requestedRange?: string): Pro
   }
   ranges.push({ key: "all", label: `All time · ${spanLabel(dataDays)}` });
 
-  // The range asked for, if it's offered; otherwise the first one (4 weeks once there is that much)
-  const range = ranges.find((option) => option.key === requestedRange)?.key ?? ranges[0].key;
+  // The range asked for, if it's offered; otherwise 4 weeks once there's more than that, or all of it
+  const range =
+    ranges.find((option) => option.key === requestedRange)?.key ??
+    (ranges.some((option) => option.key === "4w") ? "4w" : "all");
   const presetStart =
-    range === "4w"
+    range === "1w"
+      ? format(subDays(todayStart, 6), "yyyy-MM-dd")
+      : range === "4w"
       ? format(subDays(todayStart, 27), "yyyy-MM-dd")
       : range === "12w"
         ? format(subDays(todayStart, 83), "yyyy-MM-dd")
