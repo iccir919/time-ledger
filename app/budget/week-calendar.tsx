@@ -242,8 +242,21 @@ export default function WeekCalendar({
     timeFormat.formatRange(startMs, endMs).replace(/[\u2009\u202f]/g, " ");
 
   // Phones show 3 days; wider screens show all 7. A single day (the dashboard) is one column.
+  // Tapping a day in the strip above shows it with a day on each side (kept inside the week).
   const isSingleDay = days.length === 1;
-  const dayClass = (date: string) => (mobileDates.includes(date) ? "" : "hidden md:block");
+  const [pickedDate, setPickedDate] = useState<string | null>(null);
+  const pickedIndex = pickedDate ? days.findIndex((day) => day.date === pickedDate) : -1;
+  const phoneDates =
+    // Back to the default 3 after moving to another week
+    pickedIndex === -1
+      ? mobileDates
+      : days
+          .slice(
+            Math.min(Math.max(pickedIndex - 1, 0), Math.max(days.length - 3, 0)),
+            Math.min(Math.max(pickedIndex - 1, 0), Math.max(days.length - 3, 0)) + 3
+          )
+          .map((day) => day.date);
+  const dayClass = (date: string) => (phoneDates.includes(date) ? "" : "hidden md:block");
   const gridColumns = isSingleDay
     ? "grid-cols-[3.5rem_1fr]"
     : "grid-cols-[3rem_repeat(3,1fr)] md:grid-cols-[3.5rem_repeat(7,1fr)]";
@@ -304,6 +317,34 @@ export default function WeekCalendar({
           // The month the week mostly falls in (its Thursday's)
           miniMonth={{ initialMonth: days[Math.min(3, days.length - 1)].date.slice(0, 7), selected: days.map((day) => day.date) }}
         />
+      )}
+
+      <div className="min-w-0">
+      {/* Phones: the whole week as a strip; the 3 days showing are marked */}
+      {!isSingleDay && (
+        <div className="mb-3 grid grid-cols-7 gap-1 md:hidden">
+          {days.map((day) => {
+            const showing = phoneDates.includes(day.date);
+            const isToday = day.date === today;
+            return (
+              <button
+                key={day.date}
+                type="button"
+                onClick={() => setPickedDate(day.date)}
+                aria-pressed={showing}
+                aria-label={day.label}
+                className={`rounded-lg py-1.5 text-center transition-colors ${
+                  showing ? "bg-white ring-1 ring-stone-200" : "hover:bg-stone-100"
+                }`}
+              >
+                <span className="block text-[11px] text-stone-400">{day.weekday.slice(0, 1)}</span>
+                <span className={`block text-sm font-medium tabular-nums ${isToday ? "text-accent" : ""}`}>
+                  {day.dayNumber}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       )}
 
       <div
@@ -388,6 +429,7 @@ export default function WeekCalendar({
             ))}
           </div>
         </div>
+      </div>
       </div>
 
       {/* Below the calendar, full width. Later an "Add event" button sits beside it. */}

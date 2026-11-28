@@ -33,8 +33,8 @@ export default function Switch<T extends string>({
   size = "md",
   iconsOnPhones = false,
 }: SwitchProps<T>) {
-  const sizing = size === "sm" ? "gap-1 px-2.5 py-0.5 text-xs" : "gap-1.5 px-3 py-1 text-sm";
-
+  const sizing = size === "sm" ? "gap-1 px-3 py-1 text-xs" : "gap-1.5 px-3.5 py-1.5 text-sm";
+  
   return (
     <div role="radiogroup" aria-label={label} className="inline-flex max-w-full overflow-x-auto rounded-full bg-stone-100 p-0.5">
       {options.map((option) => {
