@@ -2,7 +2,7 @@ import "server-only";
 import { TZDate } from "@date-fns/tz";
 import { addDays, format, startOfYear, subDays } from "date-fns";
 import { createClient } from "@/lib/supabase/server";
-import { clockHours } from "@/lib/clock-time";
+import { clockHours, overlapHours } from "@/lib/clock-time";
 import { hoursWithin } from "@/lib/hours";
 import { getWeek } from "@/lib/week";
 
@@ -31,6 +31,8 @@ export type TrendDay = {
   isToday: boolean;
   // Real hours the day's events cover, with overlaps counted once (the day's total)
   clockHours: number;
+  // Hours when two or more events were going on at once
+  overlapHours: number;
 };
 
 export type TrendWeek = {
@@ -41,6 +43,7 @@ export type TrendWeek = {
   isCurrent: boolean;
   // Real hours the week's events cover, with overlaps counted once (the week's total)
   clockHours: number;
+  overlapHours: number;
 };
 
 export type TrendCategory = {
@@ -243,6 +246,7 @@ export async function loadTrends(timeZone: string, requestedRange?: string): Pro
     endMs: Math.min(Date.parse(event.end_at), now),
   }));
   const dayClock = days.map((day) => clockHours(intervals, day.start.getTime(), day.end.getTime()));
+  const dayOverlap = days.map((day) => overlapHours(intervals, day.start.getTime(), day.end.getTime()));
 
   // The period's weeks (Monday first); the first and the current one can be partial
   const weekLabel = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" });
@@ -258,10 +262,12 @@ export async function loadTrends(timeZone: string, requestedRange?: string): Pro
         dayCount: 0,
         isCurrent: weekStart === currentWeekStart,
         clockHours: 0,
+        overlapHours: 0,
       });
     }
     weeks[weeks.length - 1].dayCount++;
     weeks[weeks.length - 1].clockHours += dayClock[weekIndexOfDay.length];
+    weeks[weeks.length - 1].overlapHours += dayOverlap[weekIndexOfDay.length];
     weekIndexOfDay.push(weeks.length - 1);
   }
 
@@ -341,6 +347,7 @@ export async function loadTrends(timeZone: string, requestedRange?: string): Pro
       label: dayLabel.format(day.start),
       isToday: day.date === today,
       clockHours: dayClock[index],
+      overlapHours: dayOverlap[index],
     })),
     weeks,
     categories,

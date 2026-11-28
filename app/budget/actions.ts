@@ -7,6 +7,7 @@ import { syncCalendars, syncPlanBlocks } from "@/lib/sync-events";
 import type { GoalDirection } from "@/lib/goals";
 import {
   deleteGoogleEvent,
+  getGoogleEventLink,
   GoogleApiError,
   insertGoogleEvent,
   updateGoogleEvent,
@@ -318,4 +319,61 @@ export async function deleteBlock(blockId: string, kind: BlockKind): Promise<Blo
   revalidatePath("/budget");
   revalidatePath("/dashboard");
   return {};
+}
+export type EventCategoryResult = { error?: string };
+
+// Give an event from one of the user's other calendars a category (or none). Only the app's
+// copy changes; sync keeps a category picked here, since these events never carry one of their own.
+export async function setEventCategory(eventId: string, categoryId: string | null): Promise<EventCategoryResult> {
+  const supabase = await createClient();
+  const { error } = await supabase.from("events").update({ category_id: categoryId }).eq("id", eventId);
+  if (error) {
+    return { error: error.message };
+  }
+  revalidatePath("/budget");
+  revalidatePath("/dashboard");
+  revalidatePath("/trends");
+  revalidatePath("/inbox");
+  return {};
+}
+
+export type EventLinkResult = { url?: string; error?: string };
+
+// The link to an event in Google Calendar, asked of Google when the details window opens:
+// Google's own link is the one that reliably opens the event
+export async function getEventLink(eventId: string): Promise<EventLinkResult> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { error: "You're signed out." };
+  }
+
+  const { data: event, error } = await supabase
+    .from("events")
+    .select("google_event_id, calendar:tracked_calendars(google_calendar_id)")
+    .eq("id", eventId)
+    .maybeSingle();
+  if (error || !event?.calendar) {
+    return { error: "Couldn't find this event." };
+  }
+  const calendarId = event.calendar.google_calendar_id;
+
+  try {
+    const url = await withGoogleAccessToken(user.id, (accessToken) =>
+      getGoogleEventLink(accessToken, calendarId, event.google_event_id)
+    );
+    if (!url) {
+      return { error: "Reconnect Google to open events." };
+    }
+    // Google opens links in the browser's first signed-in Google account. When that's a
+    // different account, it can't find the event; authuser picks the right one.
+    return { url: user.email ? `${url}${url.includes("?") ? "&" : "?"}authuser=${encodeURIComponent(user.email)}` : url };
+  } catch (linkError) {
+    if (linkError instanceof GoogleApiError) {
+      return { error: "Couldn't find this event in Google Calendar." };
+    }
+    throw linkError;
+  }
 }

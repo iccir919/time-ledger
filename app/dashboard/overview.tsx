@@ -3,7 +3,8 @@ import GoalBar from "@/components/goal-bar";
 import GoalStatusLabel from "@/components/goal-status-label";
 import { loadCalendarData } from "@/lib/calendar-data";
 import { directionOf, goalProgress, goalStatus, overLimits } from "@/lib/goals";
-import { clockHours, overlapNote } from "@/lib/clock-time";
+import { clockHours, overlapHours, overlapNote } from "@/lib/clock-time";
+import OverlapNote from "@/components/overlap-note";
 import TodayCard from "./today-card";
 import { formatHours, hoursWithin } from "@/lib/hours";
 import { combinePlans, hoursByDay, sumByCategory } from "@/lib/plan-math";
@@ -74,14 +75,11 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
   // Each category's hours added up (the bar's pieces), and the real hours they cover, with
   // overlapping events counted once (the total)
   const doneTotal = [...doneByCategory.values()].reduce((sum, h) => sum + h, 0);
-  const doneClock = clockHours(
-    events
-      .filter((event) => event.category_id)
-      .map((event) => ({ startMs: Date.parse(event.start_at), endMs: Date.parse(event.end_at) })),
-    week.start.getTime(),
-    week.end.getTime()
-  );
-  const doneNote = overlapNote(doneTotal, doneClock, formatHours);
+  const doneIntervals = events
+    .filter((event) => event.category_id)
+    .map((event) => ({ startMs: Date.parse(event.start_at), endMs: Date.parse(event.end_at) }));
+  const doneClock = clockHours(doneIntervals, week.start.getTime(), week.end.getTime());
+  const doneNote = overlapNote(overlapHours(doneIntervals, week.start.getTime(), week.end.getTime()), formatHours);
 
   // Plan time still ahead this week, counted like the Plan page: each day's plan is the bigger
   // of the hours typed in the grid and the Plan calendar's blocks
@@ -204,7 +202,7 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
             {doneNote && (
               <>
                 {" "}
-                · <span title="The same hours logged under more than one category count once here">{doneNote}</span>
+                · <OverlapNote text={doneNote} />
               </>
             )}
             {overTotal > 0 && (

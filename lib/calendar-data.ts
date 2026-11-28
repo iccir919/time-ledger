@@ -26,7 +26,7 @@ export async function loadCalendarData(userId: string, timeZone: string, week: C
     supabase
       .from("events")
       .select(
-        "id, title, start_at, end_at, google_event_id, category_id, category:categories(name, color), calendar:tracked_calendars(google_calendar_id)"
+        "id, title, start_at, end_at, google_event_id, category_id, category:categories(name, color), calendar:tracked_calendars(google_calendar_id, name)"
       )
       .lt("start_at", week.end.toISOString())
       .gt("end_at", week.start.toISOString()),
@@ -56,7 +56,8 @@ export async function loadCalendarData(userId: string, timeZone: string, week: C
   }
 
   // Tracked events, colored by their category. Ones logged in the app (in the Log calendar)
-  // get a draft, so they can be edited and deleted; events from other calendars are read-only.
+  // get a draft, so they can be edited and deleted. Events from other calendars get details
+  // instead: a read-only window with their calendar, a category picker, and a link to Google.
   const logCalendarId = settingsResult.data?.log_calendar_id ?? null;
   const trackedBlocks: CalendarBlock[] = eventsResult.data.map((event) => {
     const startMs = Date.parse(event.start_at);
@@ -80,6 +81,12 @@ export async function loadCalendarData(userId: string, timeZone: string, week: C
             end: localParts(endMs).time,
           }
         : undefined,
+      details: isLogged
+        ? undefined
+        : {
+            eventId: event.id,
+            calendarName: event.calendar?.name ?? "",
+          },
     };
   });
 

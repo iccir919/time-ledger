@@ -132,6 +132,7 @@ function Column({
   unit,
   planned,
   clock,
+  overlap = 0,
 }: {
   values: number[];
   categories: TrendCategory[];
@@ -142,6 +143,8 @@ function Column({
   planned?: number[];
   // The real total (overlaps counted once), when it differs from adding up the categories
   clock?: number;
+  // Hours when two or more events were going on at once, for the tooltip
+  overlap?: number;
 }) {
   const total = clock ?? sum(values);
   const plannedTotal = planned ? sum(planned) : 0;
@@ -150,7 +153,7 @@ function Column({
   return (
     <div
       title={`${title}: ${show(total)}${plannedTotal > 0 ? ` done, ${show(plannedTotal)} planned` : ""}${
-        clock !== undefined ? ` (${overlapNote(sum(values), clock, formatHours) ?? "no overlaps"})` : ""
+        clock !== undefined && overlapNote(overlap, formatHours) ? ` (${overlapNote(overlap, formatHours)})` : ""
       }`}
       className="flex min-w-0 flex-1 flex-col-reverse gap-px"
       // The bar is as tall as the categories' time added up (each keeps full credit)
@@ -325,6 +328,7 @@ function DaysView({
             unit="hours"
             planned={plannedOn(column.date) ?? undefined}
             clock={columnClock(column.date)}
+            overlap={days.find((day) => day.date === column.date)?.overlapHours}
           />
         ))}
         {average !== null && (
@@ -381,7 +385,11 @@ function WeeksView({
             categories={categories}
             max={max}
             total={formatHours(totals[index])}
-            totalTitle={overlapNote(added[index], totals[index], formatHours) ?? undefined}
+            totalTitle={
+              totals[index] < added[index] - 1 / 60
+                ? (overlapNote(week.overlapHours, formatHours) ?? undefined)
+                : undefined
+            }
             note={
               week.isCurrent
                 ? plannedThisWeek && sum(plannedThisWeek) > 0

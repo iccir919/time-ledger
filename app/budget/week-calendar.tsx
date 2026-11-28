@@ -5,6 +5,7 @@ import Link from "next/link";
 import { clockHours } from "@/lib/clock-time";
 import { formatHours } from "@/lib/hours";
 import CalendarSidebar, { type ColoredCategoryGroup, type SidebarGoalsData } from "./calendar-sidebar";
+import EventDetailsDialog from "./event-details-dialog";
 import PlanBlockDialog, { type BlockDraft } from "./plan-block-dialog";
 import { UNCATEGORIZED, useHiddenCategories } from "./use-hidden-categories";
 
@@ -28,6 +29,14 @@ export type CalendarBlock = {
   endMs: number;
   // What the edit popup starts with: plan blocks, and done time logged in the app
   draft?: BlockDraft;
+  // Events from the user's other calendars: what the read-only details window shows
+  details?: EventDetails;
+};
+
+export type EventDetails = {
+  // The app's own ID for the event (events.id)
+  eventId: string;
+  calendarName: string;
 };
 
 export type CalendarDay = {
@@ -145,10 +154,12 @@ type LaneProps = {
   timeRange: (startMs: number, endMs: number) => string;
   // Called when a block with a draft is clicked; leave out to make blocks read-only
   onEdit?: (draft: BlockDraft) => void;
+  // Called when a block with details (an event from another calendar) is clicked
+  onDetails?: (block: PlacedBlock) => void;
 };
 
 // One half of a day column: plan blocks left, tracked events right
-function Lane({ blocks, side, timeRange, onEdit }: LaneProps) {
+function Lane({ blocks, side, timeRange, onEdit, onDetails }: LaneProps) {
   const position = {
     left: "left-0.5 right-1/2 pr-px",
     right: "left-1/2 right-0.5 pl-px",
@@ -159,7 +170,12 @@ function Lane({ blocks, side, timeRange, onEdit }: LaneProps) {
         const width = 100 / block.columns;
         const isPlan = block.kind === "plan";
         const draft = block.draft;
-        const handleClick = onEdit && draft ? () => onEdit(draft) : undefined;
+        const handleClick =
+          onEdit && draft
+            ? () => onEdit(draft)
+            : onDetails && block.details
+              ? () => onDetails(block)
+              : undefined;
         // The block's own times (not cut to the day), e.g. "11:00 PM – 7:00 AM"
         const times = timeRange(block.originalStartMs, block.originalEndMs);
 
@@ -280,6 +296,11 @@ export default function WeekCalendar({
   // The block being added or edited, or null when the popup is closed
   const [draft, setDraft] = useState<BlockDraft | null>(null);
   const closeDialog = useCallback(() => setDraft(null), []);
+  // The event from another calendar whose details window is open
+  const [detailsBlock, setDetailsBlock] = useState<PlacedBlock | null>(null);
+  const closeDetails = useCallback(() => setDetailsBlock(null), []);
+  // "Fri, Nov 27", for the details window
+  const detailsDayFormat = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", month: "short", day: "numeric" });
 
   // Clicking an empty spot in a day: start a draft at that time, rounded down to 30 minutes
   function handleDayClick(event: MouseEvent<HTMLDivElement>, day: CalendarDay) {
@@ -415,8 +436,10 @@ export default function WeekCalendar({
                   blocks={layoutDay(trackedBlocks, day)}
                   side="right"
                   timeRange={timeRange}
-                  // Only time logged in the app has a draft; events from other calendars stay read-only
+                  // Time logged in the app opens the edit popup; events from other calendars
+                  // open the read-only details window
                   onEdit={canLog ? setDraft : undefined}
+                  onDetails={setDetailsBlock}
                 />
 
                 {day.date === today && nowMinutes !== null && (
@@ -443,6 +466,20 @@ export default function WeekCalendar({
             Add time
           </button>
         </div>
+      )}
+
+      {detailsBlock?.details && (
+        <EventDetailsDialog
+          title={detailsBlock.title}
+          when={`${detailsDayFormat.format(detailsBlock.originalStartMs)} · ${timeRange(
+            detailsBlock.originalStartMs,
+            detailsBlock.originalEndMs
+          )}`}
+          categoryId={detailsBlock.categoryId}
+          details={detailsBlock.details}
+          groups={groups}
+          onClose={closeDetails}
+        />
       )}
 
       {draft && (

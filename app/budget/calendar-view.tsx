@@ -4,6 +4,7 @@ import { PLAN_CALENDAR_NAME } from "@/lib/plan-calendar";
 import { focusDays, type MonthGrid, type Week } from "@/lib/week";
 import { loadWeekGoals } from "@/lib/week-goals";
 import MonthCalendar from "./month-calendar";
+import SetupCalendarsCard from "./setup-calendars-card";
 import WeekCalendar from "./week-calendar";
 
 type CalendarViewProps = {
@@ -40,14 +41,14 @@ export default async function CalendarView({ userId, timeZone, week, month }: Ca
         </p>
       )}
 
-      {!data.planCalendarId && (
-        <p className="mt-4 text-sm text-stone-600">
-          Plan blocks show up here once you{" "}
-          <Link href="/calendars" className="font-medium text-accent hover:underline">
-            create a {PLAN_CALENDAR_NAME} calendar
-          </Link>
-          .
-        </p>
+      {/* No Plan or Log calendar yet: the closeable offer to add them */}
+      {!data.planMissing && (
+        <SetupCalendarsCard
+          hasPlan={Boolean(data.planCalendarId)}
+          hasLog={data.hasLogCalendar}
+          planCalendarName={PLAN_CALENDAR_NAME}
+          returnTo={`/budget?view=calendar&week=${week.weekStart}`}
+        />
       )}
 
       {data.planProblem && (

@@ -3,7 +3,8 @@
 import { useCallback, useState } from "react";
 import Link from "next/link";
 import DayTimeline from "@/components/day-timeline";
-import { clockHours, overlapNote } from "@/lib/clock-time";
+import { clockHours, overlapHours, overlapNote } from "@/lib/clock-time";
+import OverlapNote from "@/components/overlap-note";
 import { directionOf, goalProgress, overLimits, type GoalDirection } from "@/lib/goals";
 import { formatHours } from "@/lib/hours";
 import type { WeekGoals } from "@/lib/week-goals";
@@ -235,7 +236,7 @@ export default function WeekGrid({
   const weekEndMs = days[days.length - 1].endMs;
   const doneClock = clockHours(doneIntervals, weekStartMs, weekEndMs);
   const doneCounted = Math.max(0, doneClock - overTotal);
-  const doneNote = overlapNote(doneTotal, doneClock, formatHours);
+  const doneNote = overlapNote(overlapHours(doneIntervals, weekStartMs, weekEndMs), formatHours);
   // The bar's pieces, counted the same way goalProgress counts them (nothing past a goal)
   const segments = goalRows
     .filter((row) => row.goal > 0 && directionOf(row.goal, row.direction) === "at_least")
@@ -413,12 +414,9 @@ export default function WeekGrid({
               </p>
               <p className="mt-1 text-xl font-semibold tabular-nums sm:text-3xl">{formatHours(doneCounted)}</p>
               {doneNote && (
-                <p
-                  title="The same hours logged under more than one category count once here"
-                  className="mt-0.5 cursor-help text-xs text-stone-400"
-                >
-                  {doneNote}
-                </p>
+                <div className="mt-0.5 text-xs text-stone-400">
+                  <OverlapNote text={doneNote} />
+                </div>
               )}
             </div>
             <div>

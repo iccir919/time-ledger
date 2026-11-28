@@ -12,6 +12,7 @@ import { loadCalendarData } from "@/lib/calendar-data";
 import { combinePlans } from "@/lib/plan-math";
 import { copyLastWeekGoals } from "./actions";
 import { createPlanCalendar } from "@/app/calendars/actions";
+import SetupCalendarsCard from "./setup-calendars-card";
 import WeekGrid from "./week-grid";
 import { directionOf, type GoalDirection } from "@/lib/goals";
 import type { WeekGoals } from "@/lib/week-goals";
@@ -327,26 +328,31 @@ async function Plan({ userId, timeZone, week, planStatus }: PlanProps) {
 
   return (
     <>
-      {/* Offer to create a Plan calendar if there isn't one yet, or it was deleted in Google */}
-      {(!planCalendarId || planMissing) && (
+      {/* The Plan calendar was deleted in Google: a problem to fix, so it can't be closed */}
+      {planMissing && (
         <section className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-stone-200 bg-white px-5 py-4">
           <div className="max-w-md">
-            <p className="text-sm font-medium text-stone-900">
-              {planMissing ? "Your Plan calendar was deleted" : "Want to schedule your goals?"}
-            </p>
+            <p className="text-sm font-medium text-stone-900">Your Plan calendar was deleted</p>
             <p className="mt-1 text-sm leading-relaxed text-stone-600">
-              {planMissing
-                ? "It's no longer in your Google account, so planned hours can't show. Create a new one to keep planning."
-                : `Time Ledger can create a ${PLAN_CALENDAR_NAME} calendar in your Google account. Blocks you add there show up here as planned hours.`}
+              It&apos;s no longer in your Google account, so planned hours can&apos;t show. Create a new one to
+              keep planning.
             </p>
           </div>
           <form action={createPlanCalendar}>
             <input type="hidden" name="return_to" value={`/budget?view=grid&week=${week.weekStart}`} />
-            <button className={buttonClasses("primary")}>
-              {planMissing ? "Create a new Plan calendar" : "Create Plan calendar"}
-            </button>
+            <button className={buttonClasses("primary")}>Create a new Plan calendar</button>
           </form>
         </section>
+      )}
+
+      {/* No Plan or Log calendar yet: the closeable offer to add them */}
+      {!planMissing && (
+        <SetupCalendarsCard
+          hasPlan={Boolean(planCalendarId)}
+          hasLog={Boolean(logCalendarId)}
+          planCalendarName={PLAN_CALENDAR_NAME}
+          returnTo={`/budget?view=grid&week=${week.weekStart}`}
+        />
       )}
 
       {planStatus === "created" && planCalendarId && (

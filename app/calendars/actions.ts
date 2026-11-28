@@ -97,13 +97,14 @@ export async function setDefaultCategory(calendarId: string, categoryId: string 
   return {};
 }
 
-// Where to send the user after a Plan calendar action, with a status added.
-// Only paths inside the app are allowed, so a form can't redirect somewhere else.
-function backTo(formData: FormData, status: string) {
+// Where to send the user after a Plan or Log calendar action, with a status added
+// (?plan=created, ?log=created). Only paths inside the app are allowed, so a form can't
+// redirect somewhere else.
+function backTo(formData: FormData, status: string, which: "plan" | "log" = "plan") {
   const requested = String(formData.get("return_to") ?? "");
   const path = requested.startsWith("/") && !requested.startsWith("//") ? requested : "/calendars";
   const url = new URL(path, "http://localhost");
-  url.searchParams.set("plan", status);
+  url.searchParams.set(which, status);
   return `${url.pathname}${url.search}`;
 }
 
@@ -256,7 +257,8 @@ export async function deletePlanCalendar() {
 
 // Create the "Time Ledger Log" calendar in the user's Google account, for done time logged
 // in the app, and track it so its events count. If it already exists, keep using it.
-export async function createLogCalendar() {
+// Goes back to the form's return_to (the Plan page's setup card), or the Calendars page.
+export async function createLogCalendar(formData: FormData) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -342,7 +344,7 @@ export async function createLogCalendar() {
   revalidatePath("/calendars");
   revalidatePath("/budget");
   revalidatePath("/dashboard");
-  redirect("/calendars?log=created");
+  redirect(backTo(formData, "created", "log"));
 }
 
 // Delete the Log calendar and everything logged in it from Google, stop tracking it,

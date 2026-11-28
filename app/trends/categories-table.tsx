@@ -69,7 +69,7 @@ export default function CategoriesTable({
           <span>When</span>
         </div>
 
-        {categories.map((category) => {
+        {categories.map((category, index) => {
           const thisWeek = thisWeekOf(category);
           return (
             <Link
@@ -89,25 +89,20 @@ export default function CategoriesTable({
               </span>
               <span className="text-right tabular-nums">{formatHours(category.weeklyAverage)}</span>
               <span className="text-right tabular-nums text-stone-500">{Math.round(category.share * 100)}%</span>
-              {whenStrip(category)}
+              {/* The hour scale goes under the first strip, where it's easy to read the rest by */}
+              <span>
+                {whenStrip(category)}
+                {index === 0 && <span className="mt-1 block text-[11px] text-stone-400">{axis}</span>}
+              </span>
             </Link>
           );
         })}
-
-        {/* The shared axis for the When strips */}
-        <div className={`grid ${COLUMNS} gap-3 pt-1.5 text-[11px] text-stone-400`}>
-          <span />
-          <span />
-          <span />
-          <span />
-          {axis}
-        </div>
       </div>
 
       {/* Phones: each category stacked. Name and this week on top, the average and share
           under it, then the When strip across the full width. */}
       <div className="mt-2 sm:hidden">
-        {categories.map((category) => {
+        {categories.map((category, index) => {
           const thisWeek = thisWeekOf(category);
           return (
             <Link
@@ -134,11 +129,10 @@ export default function CategoriesTable({
                 )}
               </span>
               <span className="mt-2 block pl-4.5">{whenStrip(category)}</span>
+              {index === 0 && <span className="mt-1 block pl-4.5 text-[11px] text-stone-400">{axis}</span>}
             </Link>
           );
         })}
-        {/* The shared axis, lined up under the strips */}
-        <div className="pt-1.5 pl-4.5 text-[11px] text-stone-400">{axis}</div>
       </div>
     </section>
   );

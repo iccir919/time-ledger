@@ -89,7 +89,7 @@ export default function TodayCard({
       </div>
       <p className="mt-2 mb-1 text-sm text-stone-500">
         {formatHours(doneToday)} done
-        {plannedLeft > 0 && <> · {formatHours(plannedLeft)} planned left</>}
+        {plannedLeft > 0 && <> · {formatHours(plannedLeft)} more planned today</>}
       </p>
 
       {view === "calendar" ? (

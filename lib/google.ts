@@ -272,3 +272,11 @@ export async function deleteGoogleEvent(accessToken: string, calendarId: string,
     { method: "DELETE" }
   );
 }
+// An event's own page in Google Calendar (its htmlLink), for "Open in Google Calendar"
+export async function getGoogleEventLink(accessToken: string, calendarId: string, eventId: string) {
+  const data = await googleRequest<{ htmlLink: string }>(
+    accessToken,
+    `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`
+  );
+  return data.htmlLink;
+}
