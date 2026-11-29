@@ -351,10 +351,9 @@ export default function WeekTable({
           target={target}
           isLimit={isLimit}
         />
-        <div className="mt-2 text-sm tabular-nums">
-          <span className="font-medium">{text.total}</span>
-          {text.past && <span className="text-stone-500"> · {text.past}</span>}
-        </div>
+        <div className="mt-2 text-sm font-medium tabular-nums">{text.total}</div>
+        {/* Always there, so rows keep their height */}
+        <div className="h-4 text-xs tabular-nums text-stone-500">{text.note}</div>
       </div>
     );
   };

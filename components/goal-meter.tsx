@@ -72,15 +72,16 @@ export default function GoalMeter({
   );
 }
 
-// "13.5 / 19h", then "· +1h extra" for a goal or "· 4h over" for a limit, counting done time only
+// The words under a bar: done against the target first ("13.5 / 19h"), then a quieter note:
+// "+1h extra" for a goal or "4h over" for a limit (done time only), and "+4 planned" for plan
+// still ahead. Done and planned are never added together, so "13.5 / 19h" always means done.
 export function meterLabel(done: number, ahead: number, target: number | null, isLimit: boolean) {
   const plain = (hours: number) => String(Number(hours.toFixed(2)));
-  if (target === null) {
-    return { total: `${plain(done + ahead)}h`, past: "" };
-  }
-  const past = done - target;
+  const past = target === null ? 0 : done - target;
+  const pastText = past > 0.005 ? (isLimit ? `${plain(past)}h over` : `+${plain(past)}h extra`) : "";
+  const plannedText = ahead > 0.005 ? `+${plain(ahead)} planned` : "";
   return {
-    total: `${plain(done + ahead)} / ${plain(target)}h${isLimit ? " max" : ""}`,
-    past: past > 0.005 ? (isLimit ? `${plain(past)}h over` : `+${plain(past)}h extra`) : "",
+    total: target === null ? `${plain(done)}h` : `${plain(done)} / ${plain(target)}h${isLimit ? " max" : ""}`,
+    note: [pastText, plannedText].filter(Boolean).join(" · "),
   };
 }

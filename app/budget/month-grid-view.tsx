@@ -92,7 +92,7 @@ export default async function MonthGridView({ userId, timeZone, month }: MonthGr
           : null;
       const monthText = monthTarget
         ? meterLabel(done, 0, monthTarget.target, monthTarget.isLimit)
-        : { total: formatHours(done), past: "" };
+        : { total: formatHours(done), note: "" };
 
       return {
         category,
@@ -120,25 +120,25 @@ export default async function MonthGridView({ userId, timeZone, month }: MonthGr
       return <span className="text-xs text-stone-400">Not tracked</span>;
     }
     return (
-      <div className={compact ? "grid grid-cols-[minmax(0,1fr)_7.5rem] items-center gap-3" : ""}>
-        <GoalMeter
-          height={compact ? 6 : 8}
-          headroom
-          color={row.category.color}
-          done={cell.done}
-          ahead={cell.ahead}
-          missed={cell.missed}
-          target={cell.target}
-          isLimit={cell.isLimit}
-        />
+      <div className={compact ? "grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-3" : ""}>
+        {/* With no goal there's nothing to measure against, so just the hours */}
+        {cell.target !== null ? (
+          <GoalMeter
+            height={compact ? 6 : 8}
+            headroom
+            color={row.category.color}
+            done={cell.done}
+            ahead={cell.ahead}
+            missed={cell.missed}
+            target={cell.target}
+            isLimit={cell.isLimit}
+          />
+        ) : (
+          <div className={compact ? "" : "h-2"} />
+        )}
         <div className={`tabular-nums ${compact ? "text-right text-xs" : "mt-2 text-sm"}`}>
-          <span className="font-medium">{cell.text.total}</span>
-          {cell.text.past && (
-            <span className={`text-stone-500 ${compact ? "block" : ""}`}>
-              {compact ? "" : " · "}
-              {cell.text.past}
-            </span>
-          )}
+          <div className="font-medium">{cell.text.total}</div>
+          <div className={`text-stone-500 ${compact ? "" : "h-4 text-xs"}`}>{cell.text.note}</div>
         </div>
       </div>
     );
@@ -154,7 +154,7 @@ export default async function MonthGridView({ userId, timeZone, month }: MonthGr
             {columns.map((column) => (
               <col key={column.week.weekStart} />
             ))}
-            <col className="w-48" />
+            <col className="w-56" />
           </colgroup>
           <thead>
             <tr className="border-b border-stone-200 text-left text-xs text-stone-500">
@@ -190,10 +190,8 @@ export default async function MonthGridView({ userId, timeZone, month }: MonthGr
                   </td>
                 ))}
                 <td className="bg-stone-50 px-4 py-4">
-                  <div className="text-sm tabular-nums">
-                    <span className="font-semibold">{row.monthText.total}</span>
-                    {row.monthText.past && <span className="text-stone-500"> · {row.monthText.past}</span>}
-                  </div>
+                  <div className="text-sm font-semibold tabular-nums">{row.monthText.total}</div>
+                  <div className="h-4 text-xs tabular-nums text-stone-500">{row.monthText.note}</div>
                   <div className="mt-1 h-4 text-xs text-stone-500">{row.summary}</div>
                 </td>
               </tr>

@@ -341,7 +341,7 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
                           />
                           <span className="text-right tabular-nums">
                             <span className="font-medium">{text.total}</span>
-                            {text.past && <span className="block text-xs text-stone-500">{text.past}</span>}
+                            {text.note && <span className="block text-xs text-stone-500">{text.note}</span>}
                           </span>
                         </li>
                       );
