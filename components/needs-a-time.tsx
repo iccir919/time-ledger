@@ -90,7 +90,7 @@ export default function NeedsATime({
                 +
               </button>
             ) : (
-              <a href={`/budget?view=calendar&week=${row.date ?? date}`} className="text-xs font-medium text-accent hover:underline">
+              <a href={`/budget?view=day&date=${row.date ?? date}`} className="text-xs font-medium text-accent hover:underline">
                 Open calendar
               </a>
             )}

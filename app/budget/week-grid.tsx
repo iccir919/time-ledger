@@ -382,10 +382,10 @@ export default function WeekGrid({
             </h2>
             <div className="flex shrink-0 items-center gap-3">
               <Link
-                href={`/budget?view=calendar&week=${selectedDay.date}`}
+                href={`/budget?view=day&date=${selectedDay.date}`}
                 className="text-sm font-medium text-accent hover:underline"
               >
-                Open in calendar
+                Open day
               </Link>
               {canAdd && (
                 <button type="button" onClick={addToDay} className={buttonClasses("secondary", "sm")}>

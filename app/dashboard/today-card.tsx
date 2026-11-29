@@ -93,7 +93,7 @@ export default function TodayCard({
           <h2 className="font-semibold">Today</h2>
           <Switch label="Show today as" size="sm" options={options} value={view} onChange={setView} />
         </div>
-        <Link href="/budget?view=calendar" className="text-sm font-medium text-accent hover:underline">
+        <Link href="/budget?view=week" className="text-sm font-medium text-accent hover:underline">
           Whole week
         </Link>
       </div>
@@ -121,7 +121,7 @@ export default function TodayCard({
             groups={groups}
             timeZone={timeZone}
             scrollHeight={CALENDAR_HEIGHT}
-            headerHref="/budget?view=calendar"
+            headerHref="/budget?view=day"
           />
           <p className="mt-2 text-xs text-stone-400">
             Plan on the left, done on the right.

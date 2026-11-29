@@ -310,7 +310,7 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
                 <li>
                   Next week has no goals yet.{" "}
                   <Link
-                    href={`/budget?view=grid&week=${week.nextWeekStart}`}
+                    href={`/budget?view=week&week=${week.nextWeekStart}`}
                     className="font-medium text-accent hover:underline"
                   >
                     Set goals
@@ -355,7 +355,7 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
             {goalRows.length === 0 ? (
               <p className="mt-3 text-sm text-stone-500">
                 No goals this week.{" "}
-                <Link href="/budget?view=grid" className="font-medium text-accent hover:underline">
+                <Link href="/budget?view=week" className="font-medium text-accent hover:underline">
                   Set goals on the Plan page
                 </Link>
               </p>

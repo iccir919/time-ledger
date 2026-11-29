@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { addDays, format } from "date-fns";
 import { createClient } from "@/lib/supabase/server";
 import AppHeader from "@/components/app-header";
 import ReconnectGoogle from "@/components/reconnect-google";
 import { formatHours, hoursWithin } from "@/lib/hours";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
-import { getMonthGrid, getWeekInRange, type Week } from "@/lib/week";
+import { formatWeekRange, getMonthGrid, getWeekInRange, type Week } from "@/lib/week";
 import { PLAN_CALENDAR_NAME } from "@/lib/plan-calendar";
 import { loadPlanBlocks, nameKey } from "@/lib/plan-blocks";
 import { loadCalendarData } from "@/lib/calendar-data";
@@ -16,24 +17,39 @@ import SetupCalendarsCard from "./setup-calendars-card";
 import WeekGrid from "./week-grid";
 import { directionOf, type GoalDirection } from "@/lib/goals";
 import type { WeekGoals } from "@/lib/week-goals";
-import { cookies } from "next/headers";
-import { VIEW_COOKIE } from "@/lib/plan-view";
-import RememberView from "./remember-view";
 import { buttonClasses } from "@/components/button";
-import CalendarView from "./calendar-view";
+import DayView from "./day-view";
 import MonthGridView from "./month-grid-view";
-import PlanTopBar from "./plan-top-bar";
+import PlanTopBar, { planHref, type PlanView } from "./plan-top-bar";
 
 type BudgetPageProps = {
   searchParams: Promise<{
-    week?: string;
-    plan?: string;
+    // "day" (the default), "week" or "month"
     view?: string;
-    // The calendar's range: "month" for a month (?month=2026-11), otherwise a week
-    range?: string;
+    // The day for Day (?date=2026-12-02), any day in the week for Week, "2026-12" for Month
+    date?: string;
+    week?: string;
     month?: string;
+    // Old links: ?view=grid was the week, ?view=calendar the day, ?range=month a month
+    range?: string;
+    // Set after "Create Plan calendar" runs from this page
+    plan?: string;
   }>;
 };
+
+// Weeks go back as far as last week (tracking counts from there) and forward without limit
+const WEEK_RANGE = { weeksBack: 1, weeksAhead: Infinity };
+
+// Which view the URL asks for. Old links still work: grid opens Week, calendar opens Day.
+function pickView(view: string | undefined, range: string | undefined): PlanView {
+  if (view === "month" || range === "month") {
+    return "month";
+  }
+  if (view === "week" || view === "grid") {
+    return "week";
+  }
+  return "day";
+}
 
 export default async function BudgetPage({ searchParams }: BudgetPageProps) {
   const supabase = await createClient();
@@ -53,29 +69,15 @@ export default async function BudgetPage({ searchParams }: BudgetPageProps) {
     console.error("Sync failed:", error);
   }
 
-  // The week being viewed, from the URL (?week=2026-11-23); defaults to this week
-  const { week: weekParam, plan, view: viewParam, range, month: monthParam } = await searchParams;
-  // ?view=calendar or ?view=grid; without one, the view used last (remembered in a cookie),
-  // or the calendar the first time
-  const savedView = (await cookies()).get(VIEW_COOKIE)?.value;
-  const view = (viewParam ?? savedView) === "grid" ? "grid" : "calendar";
-  const week =
-    sync?.status === "ok"
-      ? getWeekInRange(sync.timeZone, weekParam, { weeksBack: 1, weeksAhead: Infinity })
-      : null;
-  // Either view can show a month instead of a week (?range=month&month=2026-11)
-  const month =
-    sync?.status === "ok" && range === "month"
-      ? getMonthGrid(sync.timeZone, monthParam)
-      : null;
+  const params = await searchParams;
+  const view = pickView(params.view, params.range);
 
   return (
     <div className="min-h-screen">
       <AppHeader email={user.email} />
 
       <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12 xl:max-w-7xl 2xl:max-w-[88rem]">
-        {/* With a week to show, the top bar has the title (and the view switch beside it) */}
-        {!(sync?.status === "ok" && week) && <h1 className="text-2xl font-semibold tracking-tight">Plan</h1>}
+        {sync?.status !== "ok" && <h1 className="text-2xl font-semibold tracking-tight">Plan</h1>}
 
         {sync === null && (
           <p className="mt-10 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -85,27 +87,129 @@ export default async function BudgetPage({ searchParams }: BudgetPageProps) {
 
         {sync?.status === "reconnect" && <ReconnectGoogle />}
 
-        {sync?.status === "ok" && week && (
-          <>
-            <RememberView view={view} />
-            <PlanTopBar week={week} month={month} timeZone={sync.timeZone} view={view} />
-
-            {view === "calendar" ? (
-              <CalendarView userId={user.id} timeZone={sync.timeZone} week={week} month={month} />
-            ) : month ? (
-              <MonthGridView userId={user.id} timeZone={sync.timeZone} month={month} week={week} />
-            ) : (
-              <Plan
-                userId={user.id}
-                timeZone={sync.timeZone}
-                week={week}
-                planStatus={plan}
-              />
-            )}
-          </>
+        {sync?.status === "ok" && view === "day" && (
+          <DayPage userId={user.id} timeZone={sync.timeZone} requested={params.date ?? params.week} />
+        )}
+        {sync?.status === "ok" && view === "week" && (
+          <WeekPage userId={user.id} timeZone={sync.timeZone} requested={params.week} planStatus={params.plan} />
+        )}
+        {sync?.status === "ok" && view === "month" && (
+          <MonthPage
+            userId={user.id}
+            timeZone={sync.timeZone}
+            requested={params.month}
+            requestedWeek={params.week}
+          />
         )}
       </main>
     </div>
+  );
+}
+
+type ViewPageProps = {
+  userId: string;
+  timeZone: string;
+  // The date from the URL, if any
+  requested?: string;
+};
+
+// Day: the top bar for one day, then the day itself.
+// Old links passed a day as ?week=, so that's read as the day too.
+function DayPage({ userId, timeZone, requested }: ViewPageProps) {
+  const week = getWeekInRange(timeZone, requested, WEEK_RANGE);
+  // The day asked for; otherwise today if it's in this week, otherwise the week's Monday
+  const has = (date: string | undefined) => week.days.some((day) => day.date === date);
+  const date = has(requested) ? requested! : has(week.today) ? week.today : week.days[0].date;
+  const index = week.days.findIndex((day) => day.date === date);
+  const dayStart = week.days[index].start;
+
+  const title = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  }).format(dayStart);
+  const previousDate = format(addDays(dayStart, -1), "yyyy-MM-dd");
+  const nextDate = format(addDays(dayStart, 1), "yyyy-MM-dd");
+
+  return (
+    <>
+      <PlanTopBar
+        view="day"
+        viewHrefs={{
+          day: planHref("day", date),
+          week: planHref("week", date),
+          month: planHref("month", date.slice(0, 7)),
+        }}
+        title={date === week.today ? `Today, ${title}` : title}
+        todayHref={planHref("day")}
+        previous={{
+          href: index > 0 || week.canGoBack ? planHref("day", previousDate) : null,
+          label: "Previous day",
+        }}
+        next={{ href: planHref("day", nextDate), label: "Next day" }}
+      />
+      <DayView userId={userId} timeZone={timeZone} week={week} date={date} />
+    </>
+  );
+}
+
+// Week: the top bar for one week, then the grid
+function WeekPage({ userId, timeZone, requested, planStatus }: ViewPageProps & { planStatus?: string }) {
+  const week = getWeekInRange(timeZone, requested, WEEK_RANGE);
+
+  return (
+    <>
+      <PlanTopBar
+        view="week"
+        viewHrefs={{
+          day: week.isCurrentWeek ? planHref("day") : planHref("day", week.weekStart),
+          week: planHref("week", week.weekStart),
+          // A week belongs to the month its Thursday is in
+          month: planHref("month", week.days[3].date.slice(0, 7)),
+        }}
+        title={formatWeekRange(week, timeZone)}
+        todayHref={planHref("week")}
+        previous={{
+          href: week.canGoBack ? planHref("week", week.previousWeekStart) : null,
+          label: "Previous week",
+        }}
+        next={{ href: planHref("week", week.nextWeekStart), label: "Next week" }}
+      />
+      <Plan userId={userId} timeZone={timeZone} week={week} planStatus={planStatus} />
+    </>
+  );
+}
+
+// Month: the top bar for one month, then each of its weeks
+function MonthPage({ userId, timeZone, requested, requestedWeek }: ViewPageProps & { requestedWeek?: string }) {
+  const month = getMonthGrid(timeZone, requested);
+  // The week the month grid's goals sidebar is for (this week unless the URL says otherwise)
+  const week = getWeekInRange(timeZone, requestedWeek, WEEK_RANGE);
+  const firstDay = `${month.monthKey}-01`;
+
+  return (
+    <>
+      <PlanTopBar
+        view="month"
+        viewHrefs={{
+          day: month.isCurrentMonth ? planHref("day") : planHref("day", firstDay),
+          week: month.isCurrentMonth ? planHref("week") : planHref("week", firstDay),
+          month: planHref("month", month.monthKey),
+        }}
+        title={month.title}
+        todayHref={planHref("month")}
+        previous={{
+          href: month.canGoBack ? planHref("month", month.previousMonth) : null,
+          label: "Previous month",
+        }}
+        next={{
+          href: month.canGoForward ? planHref("month", month.nextMonth) : null,
+          label: "Next month",
+        }}
+      />
+      <MonthGridView userId={userId} timeZone={timeZone} month={month} week={week} />
+    </>
   );
 }
 
@@ -332,7 +436,7 @@ async function Plan({ userId, timeZone, week, planStatus }: PlanProps) {
             </p>
           </div>
           <form action={createPlanCalendar}>
-            <input type="hidden" name="return_to" value={`/budget?view=grid&week=${week.weekStart}`} />
+            <input type="hidden" name="return_to" value={`/budget?view=week&week=${week.weekStart}`} />
             <button className={buttonClasses("primary")}>Create a new Plan calendar</button>
           </form>
         </section>
@@ -344,7 +448,7 @@ async function Plan({ userId, timeZone, week, planStatus }: PlanProps) {
           hasPlan={Boolean(planCalendarId)}
           hasLog={Boolean(logCalendarId)}
           planCalendarName={PLAN_CALENDAR_NAME}
-          returnTo={`/budget?view=grid&week=${week.weekStart}`}
+          returnTo={`/budget?view=week&week=${week.weekStart}`}
         />
       )}
 

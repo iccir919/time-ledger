@@ -22,8 +22,8 @@ const DEFAULT_END_HOUR = 22;
 
 // One day, by category: a row per category with time that day, the day running left to right.
 // Done time is solid, planned time dashed. Overlapping events line up in their own rows, so
-// time spent on two things at once is easy to see. Clicking a bar opens the day's week in
-// the Plan calendar. Used by the dashboard's Today and the Plan grid's day card.
+// time spent on two things at once is easy to see. Clicking a bar opens the day in
+// Plan → Day. Used by the dashboard's Today and the Plan grid's day card.
 export default function DayTimeline({
   day,
   blocks,
@@ -80,7 +80,7 @@ export default function DayTimeline({
     ticks.push(hour);
   }
 
-  const href = `/budget?view=calendar&week=${day.date}`;
+  const href = `/budget?view=day&date=${day.date}`;
   const showNow = nowMinutes !== null && nowMinutes >= startHour * 60 && nowMinutes <= endHour * 60;
 
   return (

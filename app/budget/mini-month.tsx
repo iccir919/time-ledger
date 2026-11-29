@@ -79,7 +79,7 @@ export default function MiniMonth({ initialMonth, today, selected }: MiniMonthPr
           return (
             <Link
               key={date}
-              href={`/budget?week=${date}`}
+              href={`/budget?view=week&week=${date}`}
               className={`flex h-6 items-center justify-center tabular-nums ${
                 selected.includes(date) ? "bg-accent-soft" : ""
               }`}

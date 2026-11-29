@@ -359,7 +359,7 @@ function WeekCard({
           <p className="mt-0.5 text-sm text-stone-500">{summary}</p>
         </div>
         <Link
-          href={`/budget?view=grid&week=${week.weekStart}`}
+          href={`/budget?view=week&week=${week.weekStart}`}
           className="shrink-0 text-sm font-medium text-accent hover:underline"
         >
           Open this week
