@@ -153,9 +153,7 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
       // Time past each week's own limit, added up (with a 0h limit, all of it)
       const over = tracked.reduce((sum, cell) => sum + cell.bars.reduce((total, bar) => total + bar.over, 0), 0);
 
-      // The kind of target, when every tracked week with one is the same kind
       const withGoals = tracked.filter((cell) => cell.goal);
-      const kinds = new Set(withGoals.map((cell) => cell.goal!.isLimit));
 
       return {
         category,
@@ -164,7 +162,6 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
         done,
         over,
         planned,
-        kind: kinds.size === 1 ? (withGoals[0].goal!.isLimit ? "Limit (max)" : "Goal (min)") : "",
         show: withGoals.length > 0 || tracked.some((cell) => cell.done > 0 || cell.planned > 0),
       };
     })
@@ -281,7 +278,6 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
                     <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.category.color }} />
                     <span className="truncate">{row.category.name}</span>
                   </span>
-                  {row.kind && <div className="ml-[1.125rem] mt-0.5 text-xs text-stone-500">{row.kind}</div>}
                 </td>
                 {columns.map((column, index) => (
                   <td
@@ -352,13 +348,6 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
                   {row.planned > 0 && <> · {formatHours(row.done + row.planned)} est.</>}
                 </span>
               </div>
-              {(row.kind || row.over > 0) && (
-                <p className="mt-0.5 text-xs text-stone-500">
-                  {[row.kind, row.over > 0.005 ? `${formatHours(row.over)} over this month` : ""]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-              )}
 
               {untracked.length > 0 && (
                 <div className="mt-3 border-t border-stone-100 py-2.5 text-xs text-stone-400">
@@ -393,11 +382,11 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
                       </Link>
                       <span className="tabular-nums">
                         <span className="font-semibold">{formatHours(cell.done)}</span>
+                        {/* Named next to its number: "of 19h goal", "of 0h limit" */}
                         {cell.goal && (
                           <span className="text-stone-500">
                             {" "}
-                            / {formatHours(cell.goal.goal)}
-                            {cell.goal.isLimit ? " max" : ""}
+                            of {formatHours(cell.goal.goal)} {cell.goal.isLimit ? "limit" : "goal"}
                           </span>
                         )}
                       </span>
