@@ -9,7 +9,7 @@ import { getMonthGrid, getWeekInRange, type Week } from "@/lib/week";
 import { PLAN_CALENDAR_NAME } from "@/lib/plan-calendar";
 import { loadPlanBlocks, nameKey } from "@/lib/plan-blocks";
 import { loadCalendarData } from "@/lib/calendar-data";
-import { combinePlans } from "@/lib/plan-math";
+import { combinePlans, doneSoFar } from "@/lib/plan-math";
 import { copyLastWeekGoals } from "./actions";
 import { createPlanCalendar } from "@/app/calendars/actions";
 import SetupCalendarsCard from "./setup-calendars-card";
@@ -197,12 +197,14 @@ async function Plan({ userId, timeZone, week, planStatus }: PlanProps) {
   );
 
   // Actual hours per category per day. An event crossing midnight is split between days.
+  // Only what's happened so far counts: later events wait until their time comes.
+  const doneEvents = doneSoFar(eventsResult.data);
   const actual: Record<string, number> = {};
   let uncategorizedHours = 0;
 
   const logCalendarId = settingsResult.data?.log_calendar_id ?? null;
 
-  for (const event of eventsResult.data) {
+  for (const event of doneEvents) {
     for (const day of week.days) {
       const hours = hoursWithin(event.start_at, event.end_at, day.start, day.end);
       if (hours === 0) {
@@ -407,7 +409,7 @@ async function Plan({ userId, timeZone, week, planStatus }: PlanProps) {
         goals={weekGoals}
         blocks={calendar.blocks}
         // The week's categorized events, for totals that count overlapping time once
-        doneIntervals={eventsResult.data
+        doneIntervals={doneEvents
           .filter((event) => event.category_id)
           .map((event) => ({
             categoryId: event.category_id!,

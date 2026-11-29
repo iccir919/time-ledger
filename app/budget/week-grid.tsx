@@ -1,18 +1,17 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import DayTimeline from "@/components/day-timeline";
-import { clockHours, overlapHours, overlapNote } from "@/lib/clock-time";
-import OverlapNote from "@/components/overlap-note";
-import { directionOf, goalProgress, overLimits, type GoalDirection } from "@/lib/goals";
+import { buttonClasses } from "@/components/button";
+import DayRecord from "@/components/day-record";
+import { clockHours } from "@/lib/clock-time";
+import { type GoalDirection } from "@/lib/goals";
 import { formatHours } from "@/lib/hours";
 import type { WeekGoals } from "@/lib/week-goals";
 import { saveDayPlan } from "./actions";
 import CalendarSidebar from "./calendar-sidebar";
-import SidebarGoals from "./sidebar-goals";
-import PlanBlockDialog, { type BlockDraft } from "./plan-block-dialog";
 import { UNCATEGORIZED, useHiddenCategories } from "./use-hidden-categories";
+import PlanBlockDialog, { type BlockDraft } from "./plan-block-dialog";
 import { draftAt, type CalendarBlock } from "./week-calendar";
 
 // Plan → Grid: the week's numbers. The totals, then each category's week ("6 / 21h") and the
@@ -94,69 +93,6 @@ function hoursOrNull(text: string | undefined) {
   return trimmed === "" ? null : Math.max(0, Number(trimmed) || 0);
 }
 
-const STRIPES = (color: string) => `repeating-linear-gradient(135deg, ${color} 0 3px, ${color}66 3px 6px)`;
-
-// The header's bar for the whole week, in category colors. Right of 0: progress toward
-// "at least" goals, all the done time first (solid), then all the planned time (faded).
-// Left of 0: time past "at most" limits, striped in each category's color.
-// The goals' total is labeled at the end; hovering shows the details in words.
-function WeekBar({
-  segments,
-  overs,
-  total,
-  details,
-}: {
-  segments: { id: string; color: string; done: number; ahead: number }[];
-  overs: { id: string; color: string; hours: number }[];
-  total: number;
-  details: string;
-}) {
-  const overTotal = overs.reduce((sum, over) => sum + over.hours, 0);
-  const span = Math.max(overTotal + total, 0.01);
-  const percent = (hours: number) => `${(hours / span) * 100}%`;
-  const zero = percent(overTotal);
-  const hasDone = segments.some((segment) => segment.done > 0);
-  const hasAhead = segments.some((segment) => segment.ahead > 0);
-
-  return (
-    <div title={details} aria-label={details} className="relative mt-3 mb-4 cursor-default">
-      <div className="flex h-2 overflow-hidden rounded-full bg-stone-100">
-        {overs.map((over) => (
-          <span key={over.id} className="h-full" style={{ width: percent(over.hours), background: STRIPES(over.color) }} />
-        ))}
-        {segments.map((segment) =>
-          segment.done > 0 ? (
-            <span key={segment.id} className="h-full" style={{ width: percent(segment.done), backgroundColor: segment.color }} />
-          ) : null
-        )}
-        {/* A thin gap where done time ends and planned time starts */}
-        {hasDone && hasAhead && <span className="h-full w-0.5 shrink-0 bg-white" />}
-        {segments.map((segment) =>
-          segment.ahead > 0 ? (
-            <span
-              key={segment.id}
-              className="h-full"
-              style={{ width: percent(segment.ahead), backgroundColor: `${segment.color}66` }}
-            />
-          ) : null
-        )}
-      </div>
-      {/* The 0 mark, only needed when there's something below zero */}
-      {overTotal > 0 && (
-        <>
-          <span className="absolute -top-1 h-4 border-l-2 border-stone-700" style={{ left: zero }} />
-          <span className="absolute top-3.5 -translate-x-1/2 text-[10px] leading-none text-stone-400" style={{ left: zero }}>
-            0
-          </span>
-        </>
-      )}
-      {total > 0 && (
-        <span className="absolute right-0 top-3.5 text-[10px] leading-none text-stone-400">{formatHours(total)}</span>
-      )}
-    </div>
-  );
-}
-
 export default function WeekGrid({
   weekStart,
   groups,
@@ -168,10 +104,10 @@ export default function WeekGrid({
   actual,
   typed,
   scheduled,
-  canAddBlocks,
-  canLog,
   timeZone,
   nowMinutes,
+  canAddBlocks,
+  canLog,
 }: WeekGridProps) {
   const categories = groups.flatMap((group) => group.categories);
 
@@ -217,33 +153,8 @@ export default function WeekGrid({
   const goalOf = (categoryId: string) =>
     goals[categoryId] ?? { goal: null, direction: "at_least" as GoalDirection, done: 0, ahead: 0 };
 
-  // The header's numbers, from the same goals and progress the sidebar shows
-  const goalRows = categories
-    .filter((category) => goalOf(category.id).goal !== null)
-    .map((category) => {
-      const entry = goalOf(category.id);
-      return { id: category.id, name: category.name, color: category.color, ...entry, goal: entry.goal! };
-    });
-  const progress = goalProgress(goalRows);
-  const overs = overLimits(goalRows).map((row) => ({ id: row.id, color: row.color, hours: row.done - row.goal }));
-  // Time past "at most" limits, added up: shown below zero in the header
-  const overTotal = overs.reduce((sum, over) => sum + over.hours, 0);
-  const doneTotal = categories.reduce((sum, category) => sum + goalOf(category.id).done, 0);
-  const aheadTotal = categories.reduce((sum, category) => sum + goalOf(category.id).ahead, 0);
-  // "Done this week" is real hours (overlapping events count once), leaving out time past
-  // limits: that shows on its own, as "Over limit"
   const weekStartMs = days[0].startMs;
   const weekEndMs = days[days.length - 1].endMs;
-  const doneClock = clockHours(doneIntervals, weekStartMs, weekEndMs);
-  const doneCounted = Math.max(0, doneClock - overTotal);
-  const doneNote = overlapNote(overlapHours(doneIntervals, weekStartMs, weekEndMs), formatHours);
-  // The bar's pieces, counted the same way goalProgress counts them (nothing past a goal)
-  const segments = goalRows
-    .filter((row) => row.goal > 0 && directionOf(row.goal, row.direction) === "at_least")
-    .map((row) => {
-      const done = Math.min(row.done, row.goal);
-      return { id: row.id, color: row.color, done, ahead: Math.min(row.ahead, row.goal - done) };
-    });
 
   // The day picked: the day card above the grid shows it, and on phones the rows show it.
   // Starts on today, or the first day of another week.
@@ -251,18 +162,43 @@ export default function WeekGrid({
     days.some((day) => day.date === today) ? today : days[0].date
   );
   const selectedDay = days.find((day) => day.date === selectedDate) ?? days[0];
+  // The one cell clicked (category and day), so only it gets the outline; null when a day was
+  // picked from its heading or the phone strip
+  const [pickedKey, setPickedKey] = useState<string | null>(null);
+  function pickCell(categoryId: string, date: string) {
+    setSelectedDate(date);
+    setPickedKey(cellKey(categoryId, date));
+  }
+  function pickDay(date: string) {
+    setSelectedDate(date);
+    setPickedKey(null);
+  }
 
-  // "+ Add" (in the sidebar): today at the next full hour, or 9 AM on the first day
+  // "+ Add" on the day card: the picked day, at the next full hour today or 9 AM another day
   const [draft, setDraft] = useState<BlockDraft | null>(null);
   const closeDialog = useCallback(() => setDraft(null), []);
-  function addBlock() {
-    const inWeek = days.some((day) => day.date === today);
+  const canAdd = canAddBlocks || canLog;
+  function addToDay() {
     setDraft(
-      inWeek && nowMinutes !== null
-        ? draftAt(today, Math.ceil(nowMinutes / 60) * 60)
-        : draftAt(days[0].date, 9 * 60)
+      selectedDay.date === today && nowMinutes !== null
+        ? draftAt(selectedDay.date, Math.ceil(nowMinutes / 60) * 60)
+        : draftAt(selectedDay.date, 9 * 60)
     );
   }
+
+  // On wide screens the day card stays at the top of the window while you scroll the grid, and
+  // the grid's day headings stick just under it. This keeps the headings below the card.
+  const dayCardRef = useRef<HTMLElement>(null);
+  const [dayCardHeight, setDayCardHeight] = useState(0);
+  useEffect(() => {
+    const card = dayCardRef.current;
+    if (!card) {
+      return;
+    }
+    const observer = new ResizeObserver(() => setDayCardHeight(card.offsetHeight));
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, []);
 
   // Save one day's typed hours when its field loses focus, if they changed
   async function saveDayField(categoryId: string, date: string) {
@@ -312,7 +248,7 @@ export default function WeekGrid({
       return (
         <PastCell
           key={day.date}
-          onPick={() => setSelectedDate(day.date)}
+          onPick={() => pickCell(category.id, day.date)}
           label={`${category.name}, ${day.label}`}
           done={actualAt(key)}
           planned={plannedAt(key)}
@@ -332,13 +268,13 @@ export default function WeekGrid({
       <div
         key={day.date}
         onClick={(event) => {
-          setSelectedDate(day.date);
+          pickCell(category.id, day.date);
           event.currentTarget.querySelector("input")?.focus();
         }}
         className={
           inList
             ? "flex cursor-pointer flex-col items-stretch gap-0.5"
-            : `flex h-14 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border px-1 transition-colors ${
+            : `flex h-16 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-lg border px-1 transition-colors ${
                 kind === "today" ? "bg-accent-soft/40" : "bg-white"
               } ${picked ? "border-accent/50 ring-1 ring-accent/30" : "border-stone-200 hover:border-stone-300"}`
         }
@@ -348,7 +284,7 @@ export default function WeekGrid({
           onChange={(value) => setDayText((current) => ({ ...current, [key]: value }))}
           onFocus={() => {
             setEditingKey(key);
-            setSelectedDate(day.date);
+            pickCell(category.id, day.date);
           }}
           onBlur={() => saveDayField(category.id, day.date)}
           max={24}
@@ -388,144 +324,86 @@ export default function WeekGrid({
 
   const weekStillOpen = days[days.length - 1].date >= today;
 
+  // The day card's summary line, for the rows showing. Today: done so far, and what's planned
+  // but not done yet. A later day: what's planned. A past day: done, and what was planned.
+  function daySummary(day: GridDay) {
+    const kind = kindOf(day.date);
+    const planned = shownCategories.reduce((sum, category) => sum + plannedAt(cellKey(category.id, day.date)), 0);
+    if (kind === "future") {
+      return planned > 0 ? `${formatHours(planned)} planned` : null;
+    }
+    const doneUntil = kind === "today" && nowMinutes !== null ? day.startMs + nowMinutes * 60_000 : day.endMs;
+    const done = clockHours(
+      doneIntervals.filter((interval) => shownIds.has(interval.categoryId)),
+      day.startMs,
+      doneUntil
+    );
+    if (kind === "today") {
+      // Each category's plan for today, less what it's done so far
+      const left = shownCategories.reduce((sum, category) => {
+        const key = cellKey(category.id, day.date);
+        return sum + Math.max(0, plannedAt(key) - actualAt(key));
+      }, 0);
+      const parts = [`${formatHours(done)} done`];
+      if (left >= 0.01) {
+        parts.push(`${formatHours(left)} more planned today`);
+      }
+      return parts.join(" · ");
+    }
+    if (done === 0 && planned === 0) {
+      return null;
+    }
+    return planned > 0 ? `${formatHours(done)} done, ${formatHours(planned)} was planned` : `${formatHours(done)} done`;
+  }
+  const selectedSummary = daySummary(selectedDay);
+
   return (
     <div className="mt-6 grid gap-6 lg:grid-cols-[13rem_minmax(0,1fr)]">
       <CalendarSidebar
         groups={groups}
         hidden={hidden}
         onToggle={toggle}
-        onAdd={canAddBlocks || canLog ? addBlock : undefined}
         timeZone={timeZone}
         today={today}
         miniMonth={{ initialMonth: days[3].date.slice(0, 7), selected: days.map((day) => day.date) }}
         goals={{ goals, weekStart, weekStillOpen }}
         showLegend={false}
-        goalsElsewhereOnPhones
       />
 
       <div className="@container min-w-0">
-        {/* Header: the week's facts, and goal progress beside them */}
-        <div className="flex flex-wrap items-center gap-x-10 gap-y-4 rounded-xl border border-stone-200 bg-white p-4 sm:p-5">
-          <div className="flex gap-x-6 sm:gap-x-10">
-            <div>
-              <p className="flex items-center gap-1.5 text-xs text-stone-500 sm:text-sm">
-                <span className="h-2 w-3 rounded-sm bg-stone-500" />
-                Done this week
-              </p>
-              <p className="mt-1 text-xl font-semibold tabular-nums sm:text-3xl">{formatHours(doneCounted)}</p>
-              {doneNote && (
-                <div className="mt-0.5 text-xs text-stone-400">
-                  <OverlapNote text={doneNote} />
-                </div>
-              )}
-            </div>
-            <div>
-              <p className="flex items-center gap-1.5 text-xs text-stone-500 sm:text-sm">
-                <span className="h-2 w-3 rounded-sm bg-stone-500/40" />
-                Planned ahead
-              </p>
-              <p className="mt-1 text-xl font-semibold tabular-nums sm:text-3xl">{formatHours(aheadTotal)}</p>
-            </div>
-            {/* Time past limits, as a negative number, kept quiet. Only shows when something went over. */}
-            {overTotal > 0 && (
-              <div>
-                <p className="text-xs text-stone-500 sm:text-sm">Over limit</p>
-                <p className="mt-1 text-xl font-semibold tabular-nums text-stone-400 sm:text-3xl">
-                  −{formatHours(overTotal)}
-                </p>
-              </div>
-            )}
-          </div>
-
-          {progress || overTotal > 0 ? (
-            <div className="min-w-64 flex-1 md:border-l md:border-stone-100 md:pl-10">
-              <p className="text-sm text-stone-500">Goals</p>
-              <WeekBar
-                segments={segments}
-                overs={overs}
-                total={progress?.total ?? 0}
-                details={[
-                  ...segments.map((s) => {
-                    const row = goalRows.find((r) => r.id === s.id)!;
-                    return `${row.name} ${num(row.done)} done, ${num(row.ahead)} planned of ${formatHours(row.goal)}`;
-                  }),
-                  ...overs.map((o) => `${goalRows.find((r) => r.id === o.id)!.name} ${formatHours(o.hours)} over limit`),
-                ].join(" · ")}
-              />
-            </div>
-          ) : (
-            <p className="min-w-64 flex-1 text-sm text-stone-500 md:border-l md:border-stone-100 md:pl-10">
-              Set a goal to see your progress here.
-            </p>
-          )}
-
-          {/* Phones: the goals live here instead of a card of their own. Closed, the first few;
-              open, the full list to set them. */}
-          <details className="group basis-full border-t border-stone-100 pt-3 lg:hidden">
-            <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-              {goalRows.length > 0 && (
-                <span className="block space-y-1.5 group-open:hidden">
-                  {goalRows.slice(0, 3).map((row) => (
-                    <span key={row.id} className="flex items-center justify-between gap-3 text-sm">
-                      <span className="flex min-w-0 items-center gap-2">
-                        <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: row.color }} />
-                        <span className="truncate">{row.name}</span>
-                      </span>
-                      <span className="whitespace-nowrap tabular-nums text-stone-500">
-                        {num(row.done)} / {formatHours(row.goal)}
-                        {row.direction === "at_most" ? " max" : ""}
-                      </span>
-                    </span>
-                  ))}
-                  {goalRows.length > 3 && (
-                    <span className="block text-xs text-stone-400">{goalRows.length - 3} more</span>
-                  )}
-                </span>
-              )}
-              <span
-                className={`flex items-center justify-between text-sm font-medium text-accent ${
-                  goalRows.length > 0 ? "mt-2.5 group-open:mt-0" : ""
-                }`}
-              >
-                {goalRows.length > 0 ? "Edit goals" : "Set goals"}
-                <span aria-hidden="true" className="text-xs transition-transform group-open:rotate-180">
-                  ▾
-                </span>
-              </span>
-            </summary>
-            <div className="mt-3">
-              <SidebarGoals
-                groups={groups}
-                goals={goals}
-                weekStart={weekStart}
-                weekStillOpen={weekStillOpen}
-                hidden={hidden}
-                onToggle={toggle}
-              />
-            </div>
-          </details>
-        </div>
-
-        {/* The picked day, by category: what happened, or what's planned */}
-        <section className="mt-4 rounded-xl border border-stone-200 bg-white p-4 sm:p-5">
+        {/* The picked day: a timeline of what happened, and a line per category under it */}
+        <section
+          ref={dayCardRef}
+          className="z-20 rounded-xl border border-stone-200 bg-white p-4 sm:p-5 @min-[51rem]:sticky @min-[51rem]:top-0"
+        >
           <div className="flex items-baseline justify-between gap-4">
             <h2 className="font-semibold">
               {selectedDay.date === today ? `Today, ${selectedDay.weekday} ${selectedDay.dayNumber}` : selectedDay.label}
             </h2>
-            <Link
-              href={`/budget?view=calendar&week=${selectedDay.date}`}
-              className="text-sm font-medium text-accent hover:underline"
-            >
-              Open in calendar
-            </Link>
+            <div className="flex shrink-0 items-center gap-3">
+              <Link
+                href={`/budget?view=calendar&week=${selectedDay.date}`}
+                className="text-sm font-medium text-accent hover:underline"
+              >
+                Open in calendar
+              </Link>
+              {canAdd && (
+                <button type="button" onClick={addToDay} className={buttonClasses("secondary", "sm")}>
+                  + Add
+                </button>
+              )}
+            </div>
           </div>
-          <DayTimeline
+          {selectedSummary && <p className="mt-0.5 text-sm text-stone-500">{selectedSummary}</p>}
+          <DayRecord
             day={selectedDay}
-            blocks={blocks.filter((block) => !hidden.has(block.categoryId ?? UNCATEGORIZED))}
-            groups={shownGroups}
+            kind={kindOf(selectedDay.date)}
             nowMinutes={selectedDay.date === today ? nowMinutes : null}
+            blocks={blocks.filter((block) => !hidden.has(block.categoryId ?? UNCATEGORIZED))}
+            categories={shownCategories}
+            plannedOf={(categoryId) => plannedAt(cellKey(categoryId, selectedDay.date))}
+            weekOf={goalOf}
             timeZone={timeZone}
-            emptyText={kindOf(selectedDay.date) === "past" ? "Nothing done this day." : "Nothing planned yet."}
           />
         </section>
 
@@ -536,8 +414,11 @@ export default function WeekGrid({
           </p>
 
           <div className="mt-3 rounded-xl border border-stone-200 bg-white px-4 pb-4">
-            {/* The column headers stay at the top of the window while you scroll */}
-            <div className="sticky top-0 z-10 -mx-4 rounded-t-xl border-b border-stone-200 bg-stone-100 px-4 pt-3">
+            {/* The column headers stay put while you scroll, just under the day card */}
+            <div
+              style={{ top: dayCardHeight }}
+              className="sticky z-10 -mx-4 rounded-t-xl border-b border-stone-200 bg-stone-100 px-4 pt-3"
+            >
               <div style={{ gridTemplateColumns: COLUMNS }} className="grid items-center gap-2 pb-2 text-sm text-stone-500">
                 <span />
                 <span className="pl-1">Week</span>
@@ -546,11 +427,12 @@ export default function WeekGrid({
                   <button
                     key={day.date}
                     type="button"
-                    onClick={() => setSelectedDate(day.date)}
+                    onClick={() => pickDay(day.date)}
                     aria-pressed={day.date === selectedDate}
                     title={`See ${day.label} above`}
                     className={`rounded-md py-1.5 text-center text-base font-medium transition-colors ${
-                      day.date === selectedDate
+                      // Outlined only when the day was picked here (a clicked cell has its own outline)
+                      day.date === selectedDate && pickedKey === null
                         ? "bg-accent-soft font-semibold text-accent ring-1 ring-accent/40"
                         : day.date === today
                           ? "font-semibold text-accent hover:bg-stone-200/70"
@@ -573,7 +455,7 @@ export default function WeekGrid({
                       <span className="truncate">{category.name}</span>
                     </span>
                     <span className="pl-1 text-sm tabular-nums">{weekNumbers(category)}</span>
-                    {days.map((day) => dayCell(category, day, day.date === selectedDate))}
+                    {days.map((day) => dayCell(category, day, cellKey(category.id, day.date) === pickedKey))}
                   </div>
                 ))}
               </div>
@@ -607,7 +489,7 @@ export default function WeekGrid({
                   type="button"
                   role="tab"
                   aria-selected={isSelected}
-                  onClick={() => setSelectedDate(day.date)}
+                  onClick={() => pickDay(day.date)}
                   className={`rounded-lg border py-1.5 text-center ${
                     isSelected ? "border-accent bg-accent-soft" : "border-transparent hover:bg-stone-100"
                   }`}
@@ -802,9 +684,11 @@ function PastCell({
   direction: GoalDirection;
   doneBefore: number;
 }) {
-  let main = done > 0 ? `${num(done)}h` : "–";
+  const main = done > 0 ? `${num(done)}h` : "–";
   let mainTone = done > 0 ? "text-stone-900" : "text-stone-300";
   let note: { text: string; tone: string } | null = null;
+  // The day's plan, when there was one: shown as "done / plan"
+  let plan: string | null = null;
 
   const doneAfter = doneBefore + done;
   const wentPast = goal !== null && done > 0 && doneAfter > goal;
@@ -814,13 +698,13 @@ function PastCell({
     // Over a limit comes first: it's the thing to notice
     note = { text: doneBefore >= goal! ? "over limit" : `+${num(pastBy)}h over`, tone: "text-stone-500" };
   } else if (planned > 0) {
-    if (done >= planned) {
-      note = { text: "all done", tone: "text-accent" };
-    } else {
-      main = `${num(done)} of ${num(planned)}h`;
-      mainTone = "text-stone-900";
-      note = { text: `${num(planned - done)}h missed`, tone: "text-stone-500" };
-    }
+    // "done / planned", with the plan quieter
+    plan = num(planned);
+    mainTone = "text-stone-900";
+    note =
+      done >= planned
+        ? { text: "done", tone: "text-accent" }
+        : { text: `${num(planned - done)}h missed`, tone: "text-stone-500" };
   } else if (wentPast) {
     note = { text: doneBefore >= goal! ? "extra" : `+${num(pastBy)}h extra`, tone: "text-stone-500" };
   } else if (goal !== null && goal > 0 && done > 0 && doneAfter === goal) {
@@ -831,12 +715,21 @@ function PastCell({
     <button
       type="button"
       onClick={onPick}
-      aria-label={`${label}: ${main}${note ? `, ${note.text}` : ""}. Show this day above.`}
-      className={`flex h-14 w-full flex-col items-center justify-center gap-0.5 rounded-lg border bg-stone-100/70 px-1 text-center tabular-nums leading-tight transition-colors hover:bg-stone-200/70 ${
-        picked ? "border-accent/50 ring-1 ring-accent/30" : "border-stone-200"
+      aria-label={`${label}: ${plan ? `${num(done)} of ${plan}h` : main}${note ? `, ${note.text}` : ""}. Show this day above.`}
+      // Past days are plain text, with no box: only the days you type into have one
+      className={`flex h-16 w-full flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-center tabular-nums leading-tight transition-colors hover:bg-stone-100 ${
+        picked ? "ring-1 ring-accent/40" : ""
       }`}
     >
-      <span className={`whitespace-nowrap text-sm ${mainTone}`}>{main}</span>
+      <span className={`whitespace-nowrap text-sm ${mainTone}`}>
+        {plan ? (
+          <>
+            {num(done)} <span className="text-stone-400">/ {plan}</span>
+          </>
+        ) : (
+          main
+        )}
+      </span>
       {note && <span className={`block max-w-full truncate text-[11px] leading-3.5 ${note.tone}`}>{note.text}</span>}
     </button>
   );

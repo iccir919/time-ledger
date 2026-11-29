@@ -15,12 +15,12 @@ export type WeekGoal = {
 // Per category ID. Categories with no goal and no time aren't in here.
 export type WeekGoals = Record<string, WeekGoal>;
 
-// One week's goals with their progress: what's done and what's still planned, counted like
-// the Plan grid. The Plan page's sidebar shows these in both views, so they always match.
+// One week's goals with their progress: what's done so far and what's still planned, counted
+// like the Plan grid. The Plan page's sidebar shows these in both views, so they always match.
 export async function loadWeekGoals(userId: string, timeZone: string, week: Week): Promise<WeekGoals> {
   const supabase = await createClient();
   const [plan, goalsResult] = await Promise.all([
-    loadWeekPlan(userId, timeZone, { week, doneUntilNow: false }),
+    loadWeekPlan(userId, timeZone, { week }),
     supabase.from("weekly_budgets").select("category_id, goal, direction").eq("week_start", week.weekStart),
   ]);
   if (goalsResult.error) {

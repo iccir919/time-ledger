@@ -1,16 +1,14 @@
 "use client";
 
-import { useCallback, useState } from "react";
 import Link from "next/link";
+import { useState } from "react";
 import GoalBar from "@/components/goal-bar";
 import GoalStatusLabel from "@/components/goal-status-label";
 import { directionOf, goalStatus, type GoalStatus } from "@/lib/goals";
 import { formatHours } from "@/lib/hours";
 import type { WeekGoal, WeekGoals } from "@/lib/week-goals";
 import CalendarSidebar, { type ColoredCategoryGroup, type SidebarGoalsData } from "./calendar-sidebar";
-import PlanBlockDialog, { type BlockDraft } from "./plan-block-dialog";
 import { useHiddenCategories } from "./use-hidden-categories";
-import { draftAt } from "./week-calendar";
 
 export type MonthGridWeek = {
   weekStart: string;
@@ -31,8 +29,7 @@ type MonthGridProps = {
   today: string;
   timeZone: string;
   sidebarGoals: SidebarGoalsData;
-  canAddBlocks: boolean;
-  canLog: boolean;
+
 };
 
 // 2.25 -> "2.25"
@@ -54,7 +51,8 @@ function statusFor(entry: WeekGoal, isPast: boolean): GoalStatus | null {
 }
 
 // Plan → Grid → Month: one row per category, one column per week of the month. Each cell
-// compares that week to that week's own goal. Clicking a cell opens that week in the grid.
+// compares that week to that week's own goal. Clicking a week shows it in the card on top
+// (like picking a day in Week view); the card's link opens that week.
 export default function MonthGrid({
   groups,
   weeks,
@@ -63,30 +61,15 @@ export default function MonthGrid({
   today,
   timeZone,
   sidebarGoals,
-  canAddBlocks,
-  canLog,
 }: MonthGridProps) {
   const { hidden, toggle } = useHiddenCategories();
   const shownGroups = groups
     .map((group) => ({ ...group, categories: group.categories.filter((category) => !hidden.has(category.id)) }))
     .filter((group) => group.categories.length > 0);
 
-  // "+ Add": today if it's in this month, otherwise 9 AM on the 1st
-  const canAdd = canAddBlocks || canLog;
-  const [draft, setDraft] = useState<BlockDraft | null>(null);
-  const closeDialog = useCallback(() => setDraft(null), []);
-  function addBlock() {
-    setDraft(draftAt(today.startsWith(monthKey) ? today : `${monthKey}-01`, 9 * 60));
-  }
-  // The popup's day picker lists the week of the day being added
-  const dialogDays = (() => {
-    if (!draft) {
-      return [];
-    }
-    const index = Math.max(0, days.findIndex((day) => day.date === draft.date));
-    const start = index - (index % 7);
-    return days.slice(start, start + 7);
-  })();
+  // The week in the card on top: this week, or the month's first
+  const [pickedStart, setPickedStart] = useState(() => (weeks.find((week) => week.isCurrent) ?? weeks[0]).weekStart);
+  const picked = weeks.find((week) => week.weekStart === pickedStart) ?? weeks[0];
 
   const columns = `minmax(7rem,10rem) repeat(${weeks.length},minmax(6.5rem,1fr))`;
 
@@ -102,12 +85,16 @@ export default function MonthGrid({
       (!week.isPast && ahead > 0 ? `, ${num(ahead)}h planned` : "");
 
     return (
-      <Link
+      <button
+        type="button"
         key={week.weekStart}
-        href={`/budget?view=grid&week=${week.weekStart}`}
-        title={`${details}. Open this week.`}
-        aria-label={`${details}. Open this week.`}
-        className={`flex min-h-16 flex-col justify-center rounded-md border px-2 py-1.5 text-sm transition-colors hover:brightness-[0.97] ${
+        onClick={() => setPickedStart(week.weekStart)}
+        title={`${details}. Show this week above.`}
+        aria-label={`${details}. Show this week above.`}
+        aria-pressed={week.weekStart === picked.weekStart}
+        className={`flex min-h-16 flex-col justify-center rounded-md border px-2 py-1.5 text-left text-sm transition-colors hover:brightness-[0.97] ${
+          week.weekStart === picked.weekStart ? "ring-2 ring-accent/40" : ""
+        } ${
           week.isCurrent
             ? "border-accent/30 bg-accent-soft/60"
             : isFuture
@@ -148,7 +135,7 @@ export default function MonthGrid({
             )}
           </>
         )}
-      </Link>
+      </button>
     );
   }
 
@@ -163,7 +150,7 @@ export default function MonthGrid({
       `${category.name}, ${when}: ${num(done)}h done` +
       (goal !== null ? ` of ${formatHours(goal)}${direction === "at_most" ? " max" : ""}` : ", no goal") +
       (!week.isPast && ahead > 0 ? `, ${num(ahead)}h planned` : "") +
-      ". Open this week.";
+      ". Show this week above.";
 
     let tone = "border-stone-200 bg-white text-stone-900";
     if (isFuture || goal === null) {
@@ -183,16 +170,18 @@ export default function MonthGrid({
     // Later weeks show what's planned so far, if anything
     const shown = isFuture ? ahead : done;
     return (
-      <Link
+      <button
+        type="button"
         key={week.weekStart}
-        href={`/budget?view=grid&week=${week.weekStart}`}
+        onClick={() => setPickedStart(week.weekStart)}
         aria-label={label}
+        aria-pressed={week.weekStart === picked.weekStart}
         className={`rounded-md border py-1.5 text-center text-xs font-medium tabular-nums ${tone} ${
-          week.isCurrent ? "ring-1 ring-accent/50" : ""
+          week.weekStart === picked.weekStart ? "ring-2 ring-accent/50" : ""
         }`}
       >
         {shown > 0 ? num(shown) : "–"}
-      </Link>
+      </button>
     );
   }
 
@@ -215,7 +204,6 @@ export default function MonthGrid({
         groups={groups}
         hidden={hidden}
         onToggle={toggle}
-        onAdd={canAdd ? addBlock : undefined}
         timeZone={timeZone}
         today={today}
         miniMonth={{ initialMonth: monthKey, selected: days.filter((day) => day.date.startsWith(monthKey)).map((day) => day.date) }}
@@ -224,9 +212,10 @@ export default function MonthGrid({
       />
 
       <div className="min-w-0">
-        <p className="text-sm text-stone-600">
+        <WeekCard week={picked} categories={shownGroups.flatMap((group) => group.categories)} today={today} />
+        <p className="mt-6 text-sm text-stone-600">
           Each week against that week&apos;s goal. <span className="hidden sm:inline">Click</span>
-          <span className="sm:hidden">Tap</span> a week to open it.
+          <span className="sm:hidden">Tap</span> a week to see it above.
         </p>
 
         {/* Phones: each category's weeks in a row of small cells that fit the screen */}
@@ -264,15 +253,16 @@ export default function MonthGrid({
               <div style={{ gridTemplateColumns: columns }} className="grid items-center gap-2 pb-2 text-sm text-stone-500">
                 <span />
                 {weeks.map((week) => (
-                  <Link
+                  <button
+                    type="button"
                     key={week.weekStart}
-                    href={`/budget?view=grid&week=${week.weekStart}`}
+                    onClick={() => setPickedStart(week.weekStart)}
                     className={`rounded-md py-1.5 text-center font-medium transition-colors hover:bg-stone-200/70 ${
                       week.isCurrent ? "text-accent" : "text-stone-600"
-                    }`}
+                    } ${week.weekStart === picked.weekStart ? "bg-white" : ""}`}
                   >
                     {week.isCurrent ? "This week" : `Week of ${week.label}`}
-                  </Link>
+                  </button>
                 ))}
               </div>
             </div>
@@ -295,17 +285,120 @@ export default function MonthGrid({
         </div>
       </div>
 
-      {draft && (
-        <PlanBlockDialog
-          draft={draft}
-          days={dialogDays}
-          groups={groups}
-          timeZone={timeZone}
-          canPlan={canAddBlocks}
-          canLog={canLog}
-          onClose={closeDialog}
-        />
-      )}
     </div>
+  );
+}
+
+// "Nov 23 to 29", or "Nov 30 to Dec 6" across months, from a week's Monday ("YYYY-MM-DD")
+function weekRange(weekStart: string) {
+  const start = new Date(`${weekStart}T12:00:00Z`);
+  const end = new Date(start.getTime() + 6 * 24 * 60 * 60 * 1000);
+  const month = (date: Date) => date.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" });
+  const day = (date: Date) => date.getUTCDate();
+  return month(start) === month(end)
+    ? `${month(start)} ${day(start)} to ${day(end)}`
+    : `${month(start)} ${day(start)} to ${month(end)} ${day(end)}`;
+}
+
+// The card on top of the Month view: the picked week by category. Each row has the week's
+// bar (done solid, planned faded, past a limit striped), its numbers, and how it's going.
+function WeekCard({
+  week,
+  categories,
+  today,
+}: {
+  week: MonthGridWeek;
+  categories: { id: string; name: string; color: string }[];
+  today: string;
+}) {
+  const isFuture = !week.isPast && !week.isCurrent;
+  const rows = categories
+    .map((category) => ({ category, entry: week.goals[category.id] ?? EMPTY }))
+    .filter(({ entry }) => entry.goal !== null || entry.done > 0 || entry.ahead > 0)
+    // Goals first, then categories with time but no goal
+    .sort((a, b) => Number(a.entry.goal === null) - Number(b.entry.goal === null));
+  const done = rows.reduce((sum, { entry }) => sum + entry.done, 0);
+  const ahead = rows.reduce((sum, { entry }) => sum + entry.ahead, 0);
+
+  // This week: days left, counting today
+  const sunday = new Date(new Date(`${week.weekStart}T12:00:00Z`).getTime() + 6 * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  const daysLeft =
+    Math.round((Date.parse(`${sunday}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / (24 * 60 * 60 * 1000)) + 1;
+
+  const summary = isFuture
+    ? ahead > 0
+      ? `${formatHours(ahead)} planned`
+      : "Nothing planned yet"
+    : week.isPast
+      ? `${formatHours(done)} done`
+      : `${formatHours(done)} done · ${formatHours(ahead)} planned · ${daysLeft === 1 ? "last day" : `${daysLeft} days left`}`;
+
+  return (
+    <section className="rounded-xl border border-stone-200 bg-white p-4 sm:p-5">
+      <div className="flex items-baseline justify-between gap-4">
+        <div>
+          <h2 className="font-semibold">
+            {week.isCurrent ? "This week" : "Week of"}
+            {week.isCurrent ? ", " : " "}
+            {weekRange(week.weekStart)}
+          </h2>
+          <p className="mt-0.5 text-sm text-stone-500">{summary}</p>
+        </div>
+        <Link
+          href={`/budget?view=grid&week=${week.weekStart}`}
+          className="shrink-0 text-sm font-medium text-accent hover:underline"
+        >
+          Open this week
+        </Link>
+      </div>
+
+      {rows.length === 0 ? (
+        <p className="mt-4 text-sm text-stone-500">No goals or time this week.</p>
+      ) : (
+        <ul className="mt-3">
+          {rows.map(({ category, entry }) => {
+            const { goal, direction } = entry;
+            const status = isFuture ? null : statusFor(entry, week.isPast);
+            return (
+              <li
+                key={category.id}
+                className="grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] items-center gap-x-3 gap-y-1 border-t border-stone-100 py-2.5 text-sm first:border-t-0 sm:grid-cols-[9rem_minmax(0,1fr)_6.5rem_9rem]"
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: category.color }} />
+                  <span className="truncate">{category.name}</span>
+                </span>
+                {goal !== null ? (
+                  <GoalBar
+                    goal={goal}
+                    done={entry.done}
+                    ahead={week.isPast ? 0 : entry.ahead}
+                    direction={direction}
+                    color={category.color}
+                  />
+                ) : (
+                  <span className="text-xs text-stone-400">No goal</span>
+                )}
+                <span className="col-start-2 tabular-nums sm:col-start-auto sm:text-right">
+                  <span className="font-medium text-stone-900">{num(entry.done)}</span>
+                  <span className="text-stone-500">
+                    {goal !== null ? ` of ${formatHours(goal)}${direction === "at_most" ? " max" : ""}` : "h"}
+                  </span>
+                </span>
+                <span className="col-start-2 text-xs sm:col-start-auto">
+                  {status ? (
+                    <GoalStatusLabel status={status} />
+                  ) : isFuture && entry.ahead > 0 ? (
+                    <span className="text-stone-500">{formatHours(entry.ahead)} planned</span>
+                  ) : null}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }

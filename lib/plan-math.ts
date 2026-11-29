@@ -94,3 +94,11 @@ export function sumByCategory(values: Record<string, number>) {
   }
   return sums;
 }
+// Done time is only what has happened: events that haven't started yet are left out, and one
+// that's going on now counts up to now. Works on any rows with start_at and end_at.
+export function doneSoFar<T extends { start_at: string; end_at: string }>(events: T[], now = Date.now()): T[] {
+  const nowIso = new Date(now).toISOString();
+  return events
+    .filter((event) => event.start_at < nowIso)
+    .map((event) => (event.end_at > nowIso ? { ...event, end_at: nowIso } : event));
+}

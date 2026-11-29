@@ -7,7 +7,8 @@ import { clockHours, overlapHours, overlapNote } from "@/lib/clock-time";
 import OverlapNote from "@/components/overlap-note";
 import TodayCard from "./today-card";
 import { formatHours, hoursWithin } from "@/lib/hours";
-import { combinePlans, hoursByDay, sumByCategory } from "@/lib/plan-math";
+import { combinePlans, doneSoFar, hoursByDay, sumByCategory } from "@/lib/plan-math";
+import { notScheduledRows } from "@/lib/not-scheduled";
 import { createClient } from "@/lib/supabase/server";
 import { loadTrends } from "@/lib/trends";
 import type { Week } from "@/lib/week";
@@ -61,8 +62,9 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
   }
 
   const categories = calendar.groups.flatMap((group) => group.categories);
-  const events = eventsResult.data;
   const now = Date.now();
+  // Only what's happened so far counts as done: later events wait until their time comes
+  const events = doneSoFar(eventsResult.data, now);
 
   // This week: hours done per category (only categorized events count, like the Plan grid)
   const doneByCategory = new Map<string, number>();
@@ -103,7 +105,7 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
   for (const plan of dayPlansResult.data) {
     typed[`${plan.category_id}:${plan.plan_date}`] = Number(plan.planned_hours);
   }
-  const { plannedAhead } = combinePlans({
+  const { planned, plannedAhead } = combinePlans({
     categoryIds: categories.map((category) => category.id),
     days: week.days,
     today: week.today,
@@ -147,11 +149,11 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
 
   // Today: just today's column of the calendar
   const todayDay = calendar.days.find((day) => day.date === week.today)!;
-  // Real hours today, with overlapping events counted once
+  // Real hours today so far, with overlapping events counted once
   const doneToday = clockHours(
     calendar.blocks.filter((block) => block.kind === "tracked"),
     todayDay.startMs,
-    todayDay.endMs
+    Math.min(todayDay.endMs, now)
   );
   // Planned time still ahead today, counted the same way as the week's
   const plannedLeft = Object.entries(plannedAhead)
@@ -164,6 +166,15 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
   // Friday, Saturday, or Sunday (days 4 to 6, counting Monday as 0)
   const isLateInWeek = week.days.findIndex((day) => day.date === week.today) >= 4;
   const needsNextWeekGoals = isLateInWeek && (nextGoalsResult.count ?? 0) === 0;
+  // Today's plan that isn't done or on a calendar yet
+  const needsATime = notScheduledRows({
+    categories,
+    plannedOf: (categoryId) => planned[`${categoryId}:${week.today}`] ?? 0,
+    blocks: calendar.blocks,
+    dayStartMs: todayDay.startMs,
+    dayEndMs: todayDay.endMs,
+    nowMs: now,
+  });
 
   // Trends: this week so far next to the average full week (once there are 2)
   // Real hours per week (overlapping events counted once)
@@ -278,6 +289,11 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
           timeZone={timeZone}
           doneToday={doneToday}
           plannedLeft={plannedLeft}
+          needsATime={needsATime}
+          days={calendar.days.map((day) => ({ date: day.date, label: day.label }))}
+          plannedLeftNames={categories
+            .filter((category) => (plannedAhead[`${category.id}:${week.today}`] ?? 0) >= 0.01)
+            .map((category) => category.name)}
         />
 
         <div className="space-y-4">

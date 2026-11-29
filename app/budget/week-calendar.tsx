@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { clockHours } from "@/lib/clock-time";
 import { formatHours } from "@/lib/hours";
@@ -82,6 +82,8 @@ type WeekCalendarProps = {
   withSidebar?: boolean;
   // The sidebar's goals (needed with withSidebar)
   goals?: SidebarGoalsData;
+  // Shown above the calendar, in its column (the Plan page's "Needs a time this week")
+  above?: ReactNode;
 };
 
 // Place one day's blocks: cut them to the day, then put overlapping blocks side by side
@@ -220,6 +222,7 @@ export default function WeekCalendar({
   headerHref,
   withSidebar,
   goals,
+  above,
 }: WeekCalendarProps) {
   // Adding works when there's somewhere to write: the Plan calendar, the Log calendar, or both
   const canAdd = canAddBlocks || canLog;
@@ -238,11 +241,8 @@ export default function WeekCalendar({
         const aheadFrom =
           day.date < today ? day.endMs : day.date === today && nowMinutes !== null ? day.startMs + nowMinutes * 60_000 : day.startMs;
         return {
-          done: clockHours(
-            shown.filter((block) => block.kind === "tracked"),
-            day.startMs,
-            day.endMs
-          ),
+          // Done so far: a later day has none yet, today counts up to now
+          done: clockHours(shown.filter((block) => block.kind === "tracked"), day.startMs, aheadFrom),
           planned: clockHours(planBlocks, aheadFrom, day.endMs),
         };
       })
@@ -341,6 +341,7 @@ export default function WeekCalendar({
       )}
 
       <div className="min-w-0">
+      {above}
       {/* Phones: the whole week as a strip; the 3 days showing are marked */}
       {!isSingleDay && (
         <div className="mb-3 grid grid-cols-7 gap-1 md:hidden">

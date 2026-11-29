@@ -32,18 +32,26 @@ export default function DayTimeline({
   timeZone,
   emptyText = "Nothing done or planned yet.",
 }: DayTimelineProps) {
-  // Today's part of each block, in minutes since midnight
-  const pieces = blocks
-    .map((block) => ({
-      block,
-      start: (Math.max(block.startMs, day.startMs) - day.startMs) / 60_000,
-      end: (Math.min(block.endMs, day.endMs) - day.startMs) / 60_000,
-    }))
-    .filter((piece) => piece.end > piece.start);
+  // Done time counts up to now: all of a past day, none of a later one
+  const doneUntil = Math.min(day.endMs, nowMinutes !== null ? day.startMs + nowMinutes * 60_000 : Date.now());
 
-  if (pieces.length === 0) {
-    return <p className="mt-4 text-sm text-stone-500">{emptyText}</p>;
-  }
+  // Today's part of each block, in minutes since midnight. A calendar event that hasn't
+  // happened yet shows like planned time (dashed); one going on now is split at now.
+  const toMinutes = (ms: number) => (ms - day.startMs) / 60_000;
+  const pieces = blocks
+    .flatMap((block) => {
+      const start = Math.max(block.startMs, day.startMs);
+      const end = Math.min(block.endMs, day.endMs);
+      if (block.kind !== "tracked" || end <= doneUntil) {
+        return [{ block, start: toMinutes(start), end: toMinutes(end), upcoming: block.kind === "plan" }];
+      }
+      const split = Math.max(start, doneUntil);
+      return [
+        { block, start: toMinutes(start), end: toMinutes(split), upcoming: false },
+        { block, start: toMinutes(split), end: toMinutes(end), upcoming: true },
+      ];
+    })
+    .filter((piece) => piece.end > piece.start);
 
   // Rows: categories in their usual order, then anything without a category
   const categories = groups.flatMap((group) => group.categories);
@@ -55,8 +63,8 @@ export default function DayTimeline({
     .filter((row) => row.pieces.length > 0);
 
   // 8 AM to 10 PM, stretched to whole hours if something starts earlier or ends later
-  const startHour = Math.min(DEFAULT_START_HOUR, Math.floor(Math.min(...pieces.map((p) => p.start)) / 60));
-  const endHour = Math.max(DEFAULT_END_HOUR, Math.ceil(Math.max(...pieces.map((p) => p.end)) / 60));
+  const startHour = Math.min(DEFAULT_START_HOUR, ...pieces.map((p) => Math.floor(p.start / 60)));
+  const endHour = Math.max(DEFAULT_END_HOUR, ...pieces.map((p) => Math.ceil(p.end / 60)));
   const span = (endHour - startHour) * 60;
   const percent = (minutes: number) => `${((minutes - startHour * 60) / span) * 100}%`;
 
@@ -78,14 +86,25 @@ export default function DayTimeline({
   return (
     <div className="mt-4">
       <div className="relative">
+        {/* An empty day still shows its timeline, with a quiet note in the track */}
+        {rows.length === 0 && (
+          <div className="grid h-8 grid-cols-[6.5rem_minmax(0,1fr)_2.5rem] items-center gap-2">
+            <span />
+            <div className="flex h-5 items-center justify-center rounded bg-stone-100 text-xs text-stone-400">
+              {emptyText}
+            </div>
+            <span />
+          </div>
+        )}
         {rows.map((row) => {
-          // This category's done time today (its own overlaps counted once)
+          // This category's done time that day so far (its own overlaps counted once):
+          // events later than now don't count yet
           const done = clockHours(
             row.pieces
               .filter((piece) => piece.block.kind === "tracked")
               .map((piece) => ({ startMs: piece.block.startMs, endMs: piece.block.endMs })),
             day.startMs,
-            day.endMs
+            doneUntil
           );
           return (
             <div key={row.id ?? "uncategorized"} className="grid h-8 grid-cols-[6.5rem_minmax(0,1fr)_2.5rem] items-center gap-2">
@@ -94,14 +113,14 @@ export default function DayTimeline({
                 <span className={`truncate ${row.id ? "" : "text-stone-500"}`}>{row.name}</span>
               </span>
               <div className="relative h-5 rounded bg-stone-100">
-                {row.pieces.map(({ block, start, end }) => {
-                  const planned = block.kind === "plan";
+                {row.pieces.map(({ block, start, end, upcoming }) => {
+                  const planned = upcoming;
                   const label = `${block.title} · ${timeFormat.format(block.startMs)} to ${timeFormat.format(block.endMs)}${
-                    planned ? " (planned)" : ""
+                    planned ? (block.kind === "plan" ? " (planned)" : " (coming up)") : ""
                   }`;
                   return (
                     <Link
-                      key={block.id}
+                      key={`${block.id}-${start}`}
                       href={href}
                       title={`${label}. Open in the calendar.`}
                       aria-label={`${row.name}: ${label}. Open in the calendar.`}

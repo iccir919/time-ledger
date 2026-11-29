@@ -25,21 +25,17 @@ export default async function MonthGridView({ userId, timeZone, month, week }: M
     weeks.push(getWeek(timeZone, month.days[index].date));
   }
 
-  const [groupsResult, settingsResult, sidebarGoals, ...weekGoals] = await Promise.all([
+  const [groupsResult, sidebarGoals, ...weekGoals] = await Promise.all([
     supabase
       .from("category_groups")
       .select("id, name, categories(id, name, color)")
       .order("sort_order")
       .order("sort_order", { referencedTable: "categories" }),
-    supabase.from("user_settings").select("plan_calendar_id, plan_calendar_missing, log_calendar_id").maybeSingle(),
     loadWeekGoals(userId, timeZone, week),
     ...weeks.map((monthWeek) => loadWeekGoals(userId, timeZone, monthWeek)),
   ]);
   if (groupsResult.error) {
     throw new Error(groupsResult.error.message);
-  }
-  if (settingsResult.error) {
-    throw new Error(settingsResult.error.message);
   }
 
   const gridWeeks: MonthGridWeek[] = weeks.map((monthWeek, index) => {
@@ -53,7 +49,6 @@ export default async function MonthGridView({ userId, timeZone, month, week }: M
     };
   });
 
-  const settings = settingsResult.data;
   return (
     <MonthGrid
       groups={groupsResult.data}
@@ -72,8 +67,6 @@ export default async function MonthGridView({ userId, timeZone, month, week }: M
         weekStart: week.weekStart,
         weekStillOpen: week.days[week.days.length - 1].date >= week.today,
       }}
-      canAddBlocks={Boolean(settings?.plan_calendar_id) && !settings?.plan_calendar_missing}
-      canLog={Boolean(settings?.log_calendar_id)}
     />
   );
 }

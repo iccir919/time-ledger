@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { loadPlanBlocks, nameKey } from "@/lib/plan-blocks";
-import { combinePlans, hoursByDay } from "@/lib/plan-math";
+import { combinePlans, doneSoFar, hoursByDay } from "@/lib/plan-math";
 import { getWeek, type Week } from "@/lib/week";
 
 export type WeekPlan = {
@@ -21,7 +21,7 @@ export type WeekPlan = {
 export async function loadWeekPlan(
   userId: string,
   timeZone: string,
-  { week = getWeek(timeZone), doneUntilNow = true }: { week?: Week; doneUntilNow?: boolean } = {}
+  { week = getWeek(timeZone) }: { week?: Week } = {}
 ): Promise<WeekPlan> {
   const supabase = await createClient();
   const now = Date.now();
@@ -50,13 +50,12 @@ export async function loadWeekPlan(
   const categories = (groupsResult.data ?? []).flatMap((group) => group.categories);
   const categoryIdByName = new Map(categories.map((category) => [nameKey(category.name), category.id]));
 
-  // Done time; for Trends, only what's happened so far
-  const nowIso = new Date(now).toISOString();
+  // Done time: only what's happened so far
   const actual = hoursByDay(
-    (eventsResult.data ?? []).map((event) => ({
+    doneSoFar(eventsResult.data ?? [], now).map((event) => ({
       categoryId: event.category_id,
       startAt: event.start_at,
-      endAt: doneUntilNow && event.end_at > nowIso ? nowIso : event.end_at,
+      endAt: event.end_at,
     })),
     week.days,
     now

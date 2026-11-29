@@ -1,5 +1,7 @@
 "use client";
 
+import NeedsATime from "@/components/needs-a-time";
+import type { NotScheduledRow } from "@/lib/not-scheduled";
 import { useCallback, useSyncExternalStore } from "react";
 import Link from "next/link";
 import DayTimeline from "@/components/day-timeline";
@@ -18,6 +20,11 @@ type TodayCardProps = {
   timeZone: string;
   doneToday: number;
   plannedLeft: number;
+  // The categories with time still planned today, for the summary line
+  plannedLeftNames: string[];
+  // Today's plan that isn't done or on a calendar yet, and the week's days for the add window
+  needsATime: NotScheduledRow[];
+  days: { date: string; label: string }[];
 };
 
 type TodayView = "calendar" | "category";
@@ -58,6 +65,9 @@ export default function TodayCard({
   timeZone,
   doneToday,
   plannedLeft,
+  plannedLeftNames,
+  needsATime,
+  days,
 }: TodayCardProps) {
   // The server has no localStorage, so it renders the calendar
   const view = useSyncExternalStore(subscribe, read, () => "calendar" as TodayView);
@@ -89,7 +99,13 @@ export default function TodayCard({
       </div>
       <p className="mt-2 mb-1 text-sm text-stone-500">
         {formatHours(doneToday)} done
-        {plannedLeft > 0 && <> · {formatHours(plannedLeft)} more planned today</>}
+        {plannedLeft > 0 && (
+          <>
+            {" "}
+            · {formatHours(plannedLeft)} more planned today
+            {plannedLeftNames.length > 0 && plannedLeftNames.length <= 3 && <>: {plannedLeftNames.join(", ")}</>}
+          </>
+        )}
       </p>
 
       {view === "calendar" ? (
@@ -125,6 +141,19 @@ export default function TodayCard({
           <p className="mt-3 text-xs text-stone-400">Solid is done, dashed is planned. Click a bar to open it in the calendar.</p>
         </>
       )}
+
+      <NeedsATime
+        rows={needsATime}
+        date={day.date}
+        isToday
+        nowMinutes={nowMinutes}
+        days={days}
+        groups={groups}
+        timeZone={timeZone}
+        canPlan={canAddBlocks}
+        canLog={canLog}
+        className="mt-4"
+      />
     </section>
   );
 }
