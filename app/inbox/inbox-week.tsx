@@ -215,10 +215,12 @@ export default function InboxWeek({
       <ul className="mt-2 divide-y divide-stone-100 rounded-xl border border-stone-200 bg-white">
         {rows.map((row) => (
           <li key={row.key} className="px-4 py-3 sm:px-5">
-            <div className="grid grid-cols-[minmax(0,1fr)_8.5rem_5rem] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_10rem_5.5rem] sm:gap-3">
-              <div className="min-w-0">
+            {/* Phones: the event's details on their own line, then the picker and Approve.
+                Wider screens: all three in one row. */}
+            <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_10rem_5.5rem] sm:gap-3">
+              <div className="col-span-2 min-w-0 sm:col-span-1">
                 <p className="truncate font-medium">{row.title}</p>
-                <p className="mt-0.5 truncate text-sm text-stone-500">{row.meta}</p>
+                <p className="mt-0.5 text-sm text-stone-500 sm:truncate">{row.meta}</p>
               </div>
               {rowControls(row)}
             </div>
@@ -233,9 +235,9 @@ export default function InboxWeek({
                   {row.items.map((item) => (
                     <li
                       key={item.key}
-                      className="grid grid-cols-[minmax(0,1fr)_8.5rem_5rem] items-center gap-2 text-sm sm:grid-cols-[minmax(0,1fr)_10rem_5.5rem] sm:gap-3"
+                      className="grid grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-2 text-sm sm:grid-cols-[minmax(0,1fr)_10rem_5.5rem] sm:gap-3"
                     >
-                      <span className="truncate text-stone-600">{item.meta}</span>
+                      <span className="col-span-2 text-stone-600 sm:col-span-1 sm:truncate">{item.meta}</span>
                       {rowControls(item, true)}
                     </li>
                   ))}
