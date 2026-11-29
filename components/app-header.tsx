@@ -1,4 +1,5 @@
 import Link from "next/link";
+import MobileMenu from "@/components/mobile-menu";
 import SignOutButton from "@/components/sign-out-button";
 import SyncStatus from "@/components/sync-status";
 import { createClient } from "@/lib/supabase/server";
@@ -26,8 +27,8 @@ function InboxIcon() {
 }
 
 // The bar on every page. Wide screens show every page by name, then the Inbox, the sync icon
-// and Sign out. Phones show the logo, the Inbox, the sync icon and a menu button; the menu
-// lists the pages, your email and Sign out.
+// and Sign out. Phones show a menu button and the logo on the left, the Inbox and the sync icon
+// on the right; the menu slides in from the left with the pages, your email and Sign out.
 export default async function AppHeader({ email }: AppHeaderProps) {
   // How many events still need a category, for the Inbox button
   const supabase = await createClient();
@@ -47,7 +48,8 @@ export default async function AppHeader({ email }: AppHeaderProps) {
   return (
     <header className="border-b border-stone-200 bg-white">
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-3 sm:px-6 md:py-4 xl:max-w-7xl 2xl:max-w-[88rem]">
-        <div className="flex items-center gap-6">
+        <div className="flex items-center gap-2 md:gap-6">
+          <MobileMenu pages={PAGES} email={email} />
           <Link href="/dashboard" className="whitespace-nowrap font-semibold tracking-tight">
             Time Ledger
           </Link>
@@ -62,7 +64,7 @@ export default async function AppHeader({ email }: AppHeaderProps) {
           </nav>
         </div>
 
-        {/* The Inbox and the sync icon (once, at every width), then Sign out or the phone menu */}
+        {/* The Inbox and the sync icon (once, at every width), then Sign out on wide screens */}
         <div className="flex items-center gap-1 whitespace-nowrap md:gap-3">
           <Link
             href="/inbox"
@@ -81,34 +83,6 @@ export default async function AppHeader({ email }: AppHeaderProps) {
             <SignOutButton />
           </div>
 
-          {/* Phones: a menu with the pages, your email and Sign out. A details element opens
-              and closes it without any script. */}
-          <details className="group relative md:hidden">
-            <summary
-              aria-label="Menu"
-              className="flex size-9 cursor-pointer list-none items-center justify-center rounded-full text-stone-600 hover:bg-stone-100 [&::-webkit-details-marker]:hidden"
-            >
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" className="size-5" aria-hidden="true">
-                <path className="group-open:hidden" d="M3.5 6h13M3.5 10h13M3.5 14h13" strokeLinecap="round" />
-                <path className="hidden group-open:block" d="M5 5l10 10M15 5 5 15" strokeLinecap="round" />
-              </svg>
-            </summary>
-            <div className="absolute right-0 top-11 z-50 w-56 rounded-xl border border-stone-200 bg-white p-2 shadow-lg">
-              <nav className="flex flex-col">
-                {PAGES.map((page) => (
-                  <Link key={page.href} href={page.href} className="rounded-lg px-3 py-2.5 text-sm text-stone-700 hover:bg-stone-100">
-                    {page.label}
-                  </Link>
-                ))}
-              </nav>
-              <div className="mt-2 border-t border-stone-100 px-3 pt-3 pb-1">
-                <p className="truncate text-xs text-stone-500">{email}</p>
-                <div className="mt-2">
-                  <SignOutButton />
-                </div>
-              </div>
-            </div>
-          </details>
         </div>
       </div>
     </header>
