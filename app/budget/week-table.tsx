@@ -83,6 +83,10 @@ function HoursInput({
   const show = (hours: number | null) =>
     hours !== null && (hours > 0 || allowZero) ? `${plain(hours)}${unit ? "h" : ""}` : "";
   const [text, setText] = useState(show(value));
+  const [focused, setFocused] = useState(false);
+  // Phones' number keypads have no Enter key, and tapping elsewhere often doesn't leave the
+  // field, so a Save button shows while there's an unsaved change
+  const changed = focused && text !== show(value);
 
   function commit() {
     const hours = parseHours(text);
@@ -97,15 +101,20 @@ function HoursInput({
     }
   }
 
-  return (
+  const input = (
     <input
       type="text"
       inputMode="decimal"
+      enterKeyHint="done"
       aria-label={label}
       value={text}
       placeholder={placeholder}
       onChange={(event) => setText(event.target.value)}
-      onBlur={commit}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        commit();
+      }}
       onKeyDown={(event) => {
         if (event.key === "Enter") {
           event.currentTarget.blur();
@@ -117,6 +126,27 @@ function HoursInput({
           : "h-9 rounded-md border border-stone-200 bg-white focus:border-accent focus:ring-2 focus:ring-accent/30"
       } ${className}`}
     />
+  );
+
+  if (bare) {
+    return input;
+  }
+  return (
+    <span className="flex items-center gap-1.5">
+      {input}
+      {changed && (
+        <button
+          type="button"
+          // Keep the field focused until the tap lands, then leave it: leaving saves (once) and
+          // closes the keyboard
+          onPointerDown={(event) => event.preventDefault()}
+          onClick={() => (document.activeElement as HTMLElement | null)?.blur()}
+          className="h-9 shrink-0 rounded-md bg-accent px-3 text-sm font-medium text-white"
+        >
+          Save
+        </button>
+      )}
+    </span>
   );
 }
 
