@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { directionOf, type GoalDirection } from "@/lib/goals";
 import GoalMeter, { missedStyle, stripeOf } from "@/components/goal-meter";
 import HourLines, { linesFor } from "@/components/hour-lines";
@@ -34,6 +34,10 @@ const keyOf = (categoryId: string, date: string) => `${categoryId}:${date}`;
 // 1.5 → "1.5", 2 → "2": a number without the "h"
 const plain = (hours: number) => String(Number(hours.toFixed(2)));
 
+// The Week column's numbers sit on one grid of four, so rows line up. Each keeps at least 3rem
+// and never wraps; a narrow window scrolls the table instead.
+const WEEK_NUMBERS = "grid grid-cols-[repeat(4,minmax(3rem,1fr))] gap-2 whitespace-nowrap tabular-nums";
+
 type DayState = "past" | "today" | "future";
 
 // What a day counts toward the week: done time on past days, the bigger of plan and done
@@ -60,6 +64,8 @@ function HoursInput({
   label,
   placeholder = "+",
   allowZero = false,
+  unit = false,
+  bare = false,
   className = "",
 }: {
   value: number | null;
@@ -68,9 +74,14 @@ function HoursInput({
   placeholder?: string;
   // Keep 0 as a real value (a 0h limit) instead of treating it as empty
   allowZero?: boolean;
+  // Show "3h" rather than "3" (typing "3" or "3h" both work)
+  unit?: boolean;
+  // No border or height of its own, for sitting inside a box that has them
+  bare?: boolean;
   className?: string;
 }) {
-  const show = (hours: number | null) => (hours !== null && (hours > 0 || allowZero) ? plain(hours) : "");
+  const show = (hours: number | null) =>
+    hours !== null && (hours > 0 || allowZero) ? `${plain(hours)}${unit ? "h" : ""}` : "";
   const [text, setText] = useState(show(value));
 
   function commit() {
@@ -100,7 +111,11 @@ function HoursInput({
           event.currentTarget.blur();
         }
       }}
-      className={`h-9 rounded-md border border-stone-200 bg-white text-center text-sm tabular-nums placeholder:text-stone-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30 ${className}`}
+      className={`text-center text-sm tabular-nums placeholder:text-stone-400 focus:outline-none ${
+        bare
+          ? "border-0 bg-transparent p-0"
+          : "h-9 rounded-md border border-stone-200 bg-white focus:border-accent focus:ring-2 focus:ring-accent/30"
+      } ${className}`}
     />
   );
 }
@@ -126,6 +141,13 @@ export default function WeekTable({
   // The min / max switch for categories without a goal yet
   const [pendingDirections, setPendingDirections] = useState<Record<string, GoalDirection>>({});
   const [error, setError] = useState<string | null>(null);
+  // A brief "Saved" after an edit goes through
+  const [savedAt, setSavedAt] = useState<number | null>(null);
+  function showSaved() {
+    const at = Date.now();
+    setSavedAt(at);
+    setTimeout(() => setSavedAt((current) => (current === at ? null : current)), 1500);
+  }
   // Phones: the day picked in each card
   const [pickedDays, setPickedDays] = useState<Record<string, string>>({});
 
@@ -145,6 +167,8 @@ export default function WeekTable({
     if (result.error) {
       setPlans((current) => ({ ...current, [key]: before ?? 0 }));
       setError(result.error);
+    } else {
+      showSaved();
     }
   }
 
@@ -173,6 +197,8 @@ export default function WeekTable({
         return next;
       });
       setError(result.error);
+    } else {
+      showSaved();
     }
   }
 
@@ -275,7 +301,7 @@ export default function WeekTable({
             onClick={() => saveGoalFor(row.category.id, null, row.direction)}
             aria-label={`Remove ${row.category.name}'s ${row.direction === "at_most" ? "limit" : "goal"}`}
             title={row.direction === "at_most" ? "Remove limit" : "Remove goal"}
-            className="flex size-7 items-center justify-center rounded-full text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+            className="flex size-7 items-center justify-center rounded-full text-stone-400 hover:bg-stone-100 hover:text-stone-700 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100"
           >
             <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.75">
               <path d="M4 4l8 8M12 4l-8 8" />
@@ -289,94 +315,132 @@ export default function WeekTable({
   const lastWeekText = (categoryId: string) =>
     lastWeekTracked ? `last wk ${formatHours(lastWeekDone[categoryId] ?? 0)}` : "last wk not tracked";
 
-  // One day, the same shape on every day: the plan (typed into today and later days), a bar of
-  // done against it, and what was done
-  const dayCell = (row: Row, cell: Cell, compact: boolean) => {
-    const width = compact ? "w-full" : "w-14";
+  // One day, the same shape on every day: the plan (a labelled box, typed into today and later
+  // days), a bar of done against it, and what was done. A limit shows that day's hours and the
+  // limit being used up instead.
+  const dayCell = (row: Row, cell: Cell) => {
     const isLimit = row.goal?.direction === "at_most";
     if (cell.state === "past" && !weekTracked) {
-      return <div className="text-xs text-stone-400">{compact ? "-" : "not tracked"}</div>;
+      return <div className="text-xs text-stone-400">not tracked</div>;
     }
-    // A limit: that day's hours, and the limit being used up (a running total against the
-    // week's limit, its tick in every day, past it striped)
     if (isLimit && row.goal) {
       // A day with nothing: a dash and an empty bar, no running total
       const quiet = cell.state === "future" || cell.done === 0;
       const shown = quiet ? 0 : cell.used;
+      const limit = row.goal.goal;
       return (
-        <div className={`flex flex-col items-center gap-1.5 ${compact ? "w-full" : ""}`}>
+        <div className="flex flex-col items-center gap-1.5">
           <div
-            className={`flex h-9 ${width} items-center justify-center text-sm tabular-nums ${
+            className={`flex h-11 w-[3.75rem] items-center justify-center text-sm tabular-nums ${
               cell.done > 0 ? "text-stone-900" : "text-stone-400"
             }`}
           >
             {cell.state === "future" ? "" : cell.done > 0 ? formatHours(cell.done) : "-"}
           </div>
           <GoalMeter
-            className={width}
-            height={compact ? 5 : 6}
+            className="w-[3.75rem]"
+            height={6}
             headroom
             color={row.category.color}
             done={shown}
-            target={quiet ? null : row.goal.goal}
+            target={quiet ? null : limit}
             isLimit
             scaleTo={row.done}
+            label={quiet ? undefined : `${formatHours(shown)} used of a ${formatHours(limit)} limit this week`}
           />
-          <div className={`h-4 whitespace-nowrap tabular-nums text-stone-500 ${compact ? "text-[11px]" : "text-xs"}`}>
-            {quiet ? "" : compact ? plain(shown) : `${plain(shown)} of ${plain(row.goal.goal)}`}
+          <div className="h-4 whitespace-nowrap text-xs tabular-nums text-stone-500">
+            {quiet ? "" : shown > limit ? `${formatHours(shown - limit)} over` : `${formatHours(shown)} of ${formatHours(limit)}`}
           </div>
         </div>
       );
     }
+    const box = "flex h-11 w-[3.75rem] flex-col items-center justify-center gap-0.5 rounded-lg border";
     return (
-      <div className={`flex flex-col items-center gap-1.5 ${compact ? "w-full" : ""}`}>
+      <div className="flex flex-col items-center gap-1.5">
         {cell.state === "past" ? (
-          <div
-            className={`flex h-9 ${width} items-center justify-center rounded-md border border-transparent bg-stone-100 text-sm tabular-nums ${
-              cell.plan ? "text-stone-900" : "text-stone-400"
-            }`}
-          >
-            {cell.plan ? plain(cell.plan) : "-"}
+          <div className={`${box} border-transparent bg-stone-100`}>
+            <span className="text-[10px] leading-none text-stone-500">plan</span>
+            <span className={`text-sm font-medium tabular-nums ${cell.plan ? "text-stone-900" : "text-stone-400"}`}>
+              {cell.plan ? formatHours(cell.plan) : "-"}
+            </span>
           </div>
         ) : (
-          <HoursInput
-            key={`${row.category.id}:${cell.day.date}:${cell.plan}`}
-            value={cell.plan || null}
-            onSave={(hours) => savePlan(row.category.id, cell.day.date, hours)}
-            label={`${row.category.name} on ${cell.day.weekday} ${cell.day.dayNumber}, in hours`}
-            className={width}
-          />
+          <label
+            className={`${box} cursor-text border-stone-200 bg-white focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/30`}
+          >
+            <span className="text-[10px] leading-none text-stone-500">plan</span>
+            <HoursInput
+              key={`${row.category.id}:${cell.day.date}:${cell.plan}`}
+              value={cell.plan || null}
+              onSave={(hours) => savePlan(row.category.id, cell.day.date, hours)}
+              label={`${row.category.name} plan for ${cell.day.weekday} ${cell.day.dayNumber}, in hours`}
+              unit
+              bare
+              className="w-12 font-medium"
+            />
+          </label>
         )}
         <GoalMeter
-          className={width}
-          height={compact ? 5 : 6}
+          className="w-[3.75rem]"
+          height={6}
           color={row.category.color}
           done={cell.done}
           target={cell.plan || null}
           isLimit={isLimit}
           missed={cell.state === "past" ? Math.max(0, cell.plan - cell.done) : 0}
           scaleTo={row.dayScale}
+          label={
+            cell.state === "future"
+              ? undefined
+              : cell.plan > 0
+                ? `${formatHours(cell.done)} done of ${formatHours(cell.plan)} planned`
+                : `${formatHours(cell.done)} done`
+          }
         />
-        <div className={`h-4 whitespace-nowrap tabular-nums text-stone-500 ${compact ? "text-[11px]" : "text-xs"}`}>
-          {cell.state === "future" || (cell.done === 0 && cell.plan === 0)
-            ? ""
-            : compact
-              ? plain(cell.done)
-              : `${plain(cell.done)} done`}
+        <div className="h-4 whitespace-nowrap text-xs tabular-nums text-stone-500">
+          {cell.state === "future" || (cell.done === 0 && cell.plan === 0) ? "" : `${formatHours(cell.done)} done`}
         </div>
       </div>
     );
   };
 
-  // The week as one bar against the goal, then one labelled line each (done, planned, goal),
-  // with swatches that match the bar
+  // The week as one bar against the goal, then its numbers in a row, each with a tiny label
+  // and swatch under it so it names itself: done, plan, est., goal (a limit: done, over, limit)
   const weekCell = (row: Row) => {
     if (!weekTracked) {
       return <span className="text-xs text-stone-500">Not tracked</span>;
     }
+    const color = row.category.color;
     const target = row.goal?.goal ?? null;
     const isLimit = row.goal?.direction === "at_most";
-    const color = row.category.color;
+    const hasPlan = row.ahead > 0.005;
+    const past = target === null ? 0 : row.done - target;
+    const tick = <span className="mx-0.5 h-2.5 w-0.5 rounded-full bg-stone-900" />;
+    const box = (background: string) => <span className="size-2 rounded-sm" style={{ background }} />;
+    type WeekNumber = { key: string; hours: number; label: string; swatch: ReactNode; strong?: boolean };
+    const numbers: WeekNumber[] = isLimit
+      ? [
+          { key: "done", hours: row.done, label: "done", swatch: box(color), strong: true },
+          ...(past > 0.005 ? [{ key: "over", hours: past, label: "over", swatch: box(stripeOf(color)) }] : []),
+          { key: "limit", hours: target!, label: "limit", swatch: tick },
+        ]
+      : [
+          { key: "done", hours: row.done, label: "done", swatch: box(color), strong: !hasPlan },
+          ...(hasPlan
+            ? [
+                { key: "plan", hours: row.ahead, label: "plan", swatch: box("#d6d3d1") },
+                {
+                  key: "estimate",
+                  hours: row.done + row.ahead,
+                  label: "est.",
+                  swatch: box(`linear-gradient(90deg, ${color} 50%, #d6d3d1 50%)`),
+                  strong: true,
+                },
+              ]
+            : []),
+          ...(target !== null ? [{ key: "goal", hours: target, label: "goal", swatch: tick }] : []),
+          ...(past > 0.005 ? [{ key: "extra", hours: past, label: "extra", swatch: box(color) }] : []),
+        ];
     return (
       <div>
         <GoalMeter
@@ -388,19 +452,24 @@ export default function WeekTable({
           missed={row.missed}
           target={target}
           isLimit={isLimit}
+          label={`${formatHours(row.done)} done${hasPlan ? `, ${formatHours(row.ahead)} planned` : ""}${
+            target === null ? "" : ` of ${formatHours(target)} ${isLimit ? "limit" : "goal"}`
+          }`}
         />
-        <HourLines
-          className="mt-2.5"
-          color={color}
-          lines={linesFor({
-            done: row.done,
-            planned: row.ahead,
-            missed: row.missed,
-            target,
-            isLimit,
-            showPlannedWhenZero: !weekOver,
-          })}
-        />
+        <dl className={`mt-2.5 ${WEEK_NUMBERS}`}>
+          {numbers.map((number) => (
+            <div key={number.key} className="flex flex-col">
+              {/* The label comes first for screen readers; it shows under the number */}
+              <dt className="order-2 mt-0.5 flex items-center gap-1 text-[11px] text-stone-500">
+                {number.swatch}
+                {number.label}
+              </dt>
+              <dd className={`order-1 text-sm ${number.strong ? "font-semibold text-stone-900" : "text-stone-700"}`}>
+                {formatHours(number.hours)}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </div>
     );
   };
@@ -593,18 +662,25 @@ export default function WeekTable({
         <p className="mb-3 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</p>
       )}
 
+      {/* A brief confirmation after an edit saves */}
+      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center">
+        {savedAt !== null && (
+          <span className="rounded-full bg-stone-900 px-3.5 py-1.5 text-sm text-white shadow-lg">✓ Saved</span>
+        )}
+      </div>
+
       {/* Tablets and up: one table */}
       {/* Scrolls inside itself, so the header row can stay at the top while the rows scroll */}
       <div className="hidden max-h-[calc(100dvh-8rem)] overflow-auto rounded-xl border border-stone-200 bg-white md:block">
         {/* Fixed column widths, so changing a goal or its min / max never moves anything */}
-        <table className="w-full min-w-[68rem] table-fixed border-collapse text-sm">
+        <table className="w-full min-w-[76rem] table-fixed border-collapse text-sm">
           <colgroup>
             <col className="w-40" />
             <col className="w-52" />
             {days.map((day) => (
               <col key={day.date} />
             ))}
-            <col className="w-52" />
+            <col className="w-72" />
           </colgroup>
           <thead>
             <tr className="text-left text-xs text-stone-500">
@@ -622,7 +698,9 @@ export default function WeekTable({
                   </Link>
                 </th>
               ))}
-              <th className="sticky top-0 z-10 shadow-[inset_0_-1px_0_var(--color-stone-200)] bg-white px-4 py-3 font-medium">Week</th>
+              <th className="sticky top-0 z-10 bg-white px-4 py-3 font-medium shadow-[inset_0_-1px_0_var(--color-stone-200)]">
+                Week
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -635,7 +713,7 @@ export default function WeekTable({
                 </tr>
                 {isOpen(group.key) &&
                   group.rows.map((row) => (
-                    <tr key={row.category.id} className="border-b border-stone-100">
+                    <tr key={row.category.id} className="group border-b border-stone-100">
                       <td className="px-4 py-3 font-medium">
                         <span className="flex items-center gap-2">
                           {swatch(row.category)}
@@ -651,7 +729,7 @@ export default function WeekTable({
                           key={cell.day.date}
                           className={`px-1 py-3 text-center ${cell.state === "today" ? "bg-sky-50/60" : ""}`}
                         >
-                          <div className="flex justify-center">{dayCell(row, cell, false)}</div>
+                          <div className="flex justify-center">{dayCell(row, cell)}</div>
                         </td>
                       ))}
                       <td className="px-4 py-3">{weekCell(row)}</td>

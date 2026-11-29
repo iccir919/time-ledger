@@ -65,7 +65,8 @@ export default function GoalMeter({
   const showTick = hasTarget && (tick === "always" || done > target!);
 
   return (
-    <div className={`relative ${className}`} role={label ? "img" : undefined} aria-label={label}>
+    // With a label, it's also the hover text, so the exact numbers are a hover away
+    <div className={`relative ${className}`} role={label ? "img" : undefined} aria-label={label} title={label}>
       <div className="flex overflow-hidden rounded-full bg-stone-100" style={{ height }}>
         <div style={{ width: share(within), backgroundColor: color }} />
         <div style={{ width: share(past), background: isLimit ? stripeOf(color) : color }} />
@@ -76,7 +77,13 @@ export default function GoalMeter({
         <div
           aria-hidden="true"
           className="absolute w-0.5 rounded-full bg-stone-900"
-          style={{ left: `calc(${share(target!)} - 1px)`, top: -3, height: height + 6 }}
+          // A thin white edge, so it reads as a marker even where it crosses the fill
+          style={{
+            left: `calc(${share(target!)} - 1px)`,
+            top: -4,
+            height: height + 8,
+            boxShadow: "0 0 0 1.5px #fff",
+          }}
         />
       )}
     </div>
