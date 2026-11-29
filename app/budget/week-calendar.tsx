@@ -147,8 +147,8 @@ const TIME_LINE_MIN_HEIGHT = 26;
 
 type LaneProps = {
   blocks: PlacedBlock[];
-  // Plan blocks on the left half, tracked events on the right
-  side: "left" | "right";
+  // Plan blocks on the left half, tracked events on the right, or one lane the full width
+  side: "left" | "right" | "full";
   // Formats a block's times, e.g. "9:00 – 10:30 AM"
   timeRange: (startMs: number, endMs: number) => string;
   // Called when a block with a draft is clicked; leave out to make blocks read-only
@@ -157,11 +157,13 @@ type LaneProps = {
   onDetails?: (block: PlacedBlock) => void;
 };
 
-// One half of a day column: plan blocks left, tracked events right
+// One half of a day column: plan blocks left, tracked events right. Without a Plan
+// calendar, tracked events take the whole column.
 function Lane({ blocks, side, timeRange, onEdit, onDetails }: LaneProps) {
   const position = {
     left: "left-0.5 right-1/2 pr-px",
     right: "left-1/2 right-0.5 pl-px",
+    full: "left-0.5 right-0.5",
   };
   return (
     <div className={`absolute inset-y-0 ${position[side]}`}>
@@ -222,6 +224,8 @@ export default function WeekCalendar({
   // Adding works when there's somewhere to write: the Plan calendar, the Log calendar, or both
   const canAdd = canAddBlocks || canLog;
   const planBlocks = blocks.filter((block) => block.kind === "plan");
+  // The plan half only when there's a Plan calendar to add to, or blocks to show
+  const showPlanLane = canAddBlocks || planBlocks.length > 0;
   const trackedBlocks = blocks.filter((block) => block.kind === "tracked");
   const hours = Array.from({ length: 24 }, (_, hour) => hour);
 
@@ -383,15 +387,17 @@ export default function WeekCalendar({
                   />
                 ))}
 
-                <Lane
-                  blocks={layoutDay(planBlocks, day)}
-                  side="left"
-                  timeRange={timeRange}
-                  onEdit={canAddBlocks ? setDraft : undefined}
-                />
+                {showPlanLane && (
+                  <Lane
+                    blocks={layoutDay(planBlocks, day)}
+                    side="left"
+                    timeRange={timeRange}
+                    onEdit={canAddBlocks ? setDraft : undefined}
+                  />
+                )}
                 <Lane
                   blocks={layoutDay(trackedBlocks, day)}
-                  side="right"
+                  side={showPlanLane ? "right" : "full"}
                   timeRange={timeRange}
                   // Time logged in the app opens the edit popup; events from other calendars
                   // open the read-only details window

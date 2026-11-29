@@ -1,0 +1,86 @@
+// The app's one bar for time against a target, used by Week, Day, Month and the dashboard so
+// they all read the same way:
+// - solid: done, up to the target
+// - past the target: solid for a goal (extra is good), striped for a limit (over is not)
+// - faint: planned time on a past day or week that didn't happen (missed)
+// - gray: time still planned
+// - a black tick at the target
+// Colors come from the category, so the bar always matches its swatch.
+
+type GoalMeterProps = {
+  color: string;
+  done: number;
+  // Hours still planned (gray)
+  ahead?: number;
+  // The goal, limit or day's plan; null for none (then the bar is just done and planned)
+  target?: number | null;
+  isLimit?: boolean;
+  // Planned hours that didn't happen (faint)
+  missed?: number;
+  // Leave room after the target so its tick isn't at the very end (for wide bars)
+  headroom?: boolean;
+  // When the tick shows: always, or only once done passes the target
+  tick?: "always" | "over";
+  height?: number;
+  label?: string;
+  className?: string;
+};
+
+// A faint and a striped version of a category color
+export const faintOf = (color: string) => `color-mix(in srgb, ${color} 28%, transparent)`;
+export const stripeOf = (color: string) =>
+  `repeating-linear-gradient(135deg, ${color} 0 3px, color-mix(in srgb, ${color} 35%, transparent) 3px 6px)`;
+
+export default function GoalMeter({
+  color,
+  done,
+  ahead = 0,
+  target = null,
+  isLimit = false,
+  missed = 0,
+  headroom = false,
+  tick = "always",
+  height = 8,
+  label,
+  className = "",
+}: GoalMeterProps) {
+  const within = target === null ? done : Math.min(done, target);
+  const past = target === null ? 0 : Math.max(0, done - target);
+  const reach = Math.max(target ?? 0, within + past + missed + ahead);
+  const scale = reach === 0 ? 1 : headroom ? reach / 0.9 : reach;
+  const share = (hours: number) => `${(hours / scale) * 100}%`;
+  // A 0h limit still gets its tick, at the very start
+  const hasTarget = target !== null && (target > 0 || isLimit);
+  const showTick = hasTarget && (tick === "always" || done > target!);
+
+  return (
+    <div className={`relative ${className}`} role={label ? "img" : undefined} aria-label={label}>
+      <div className="flex overflow-hidden rounded-full bg-stone-100" style={{ height }}>
+        <div style={{ width: share(within), backgroundColor: color }} />
+        <div style={{ width: share(past), background: isLimit ? stripeOf(color) : color }} />
+        <div style={{ width: share(missed), background: faintOf(color) }} />
+        <div className="bg-stone-300" style={{ width: share(ahead) }} />
+      </div>
+      {showTick && (
+        <div
+          aria-hidden="true"
+          className="absolute w-0.5 rounded-full bg-stone-900"
+          style={{ left: `calc(${share(target!)} - 1px)`, top: -3, height: height + 6 }}
+        />
+      )}
+    </div>
+  );
+}
+
+// "13.5 / 19h", then "· +1h extra" for a goal or "· 4h over" for a limit, counting done time only
+export function meterLabel(done: number, ahead: number, target: number | null, isLimit: boolean) {
+  const plain = (hours: number) => String(Number(hours.toFixed(2)));
+  if (target === null) {
+    return { total: `${plain(done + ahead)}h`, past: "" };
+  }
+  const past = done - target;
+  return {
+    total: `${plain(done + ahead)} / ${plain(target)}h${isLimit ? " max" : ""}`,
+    past: past > 0.005 ? (isLimit ? `${plain(past)}h over` : `+${plain(past)}h extra`) : "",
+  };
+}

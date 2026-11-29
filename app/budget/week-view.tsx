@@ -5,6 +5,7 @@ import { formatHours, hoursWithin } from "@/lib/hours";
 import { doneSoFar } from "@/lib/plan-math";
 import { createClient } from "@/lib/supabase/server";
 import { getWeek, type Week } from "@/lib/week";
+import { loadTrackingStart } from "@/lib/tracking-start";
 import { loadWeekPlan } from "@/lib/week-plan";
 import { copyLastWeekGoals } from "./actions";
 import WeekTable, { type WeekTableGoal } from "./week-table";
@@ -22,7 +23,7 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
   const supabase = await createClient();
   const previousWeek = getWeek(timeZone, week.previousWeekStart);
 
-  const [groupsResult, goalsResult, previousGoalsResult, eventsResult, dayPlansResult, lastWeek] =
+  const [groupsResult, goalsResult, previousGoalsResult, eventsResult, dayPlansResult, lastWeek, trackingStart] =
     await Promise.all([
       supabase
         .from("category_groups")
@@ -46,6 +47,8 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
         .lte("plan_date", week.days[week.days.length - 1].date),
       // Last week's done time, shown under each goal as "last wk"
       loadWeekPlan(userId, timeZone, { week: previousWeek }),
+      // Weeks before tracking started show as "not tracked" instead of 0h
+      loadTrackingStart(timeZone),
     ]);
 
   for (const result of [groupsResult, goalsResult, previousGoalsResult, eventsResult, dayPlansResult]) {
@@ -102,7 +105,11 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
     typed[`${plan.category_id}:${plan.plan_date}`] = Number(plan.planned_hours);
   }
 
-  const showCopyLastWeek = (goalsResult.data ?? []).length === 0 && (previousGoalsResult.count ?? 0) > 0;
+  const hasGoals = (goalsResult.data ?? []).length > 0;
+  const showCopyLastWeek = !hasGoals && (previousGoalsResult.count ?? 0) > 0;
+  // A first look: no goals and no hours typed, and nothing to copy from last week
+  const showHint = !hasGoals && !showCopyLastWeek && Object.keys(typed).length === 0;
+  const isTracked = (weekStart: string) => trackingStart !== null && weekStart >= trackingStart;
 
   // Day labels in the user's time zone, e.g. "Mon" and "30"
   const weekdayLabel = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short" });
@@ -127,6 +134,13 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
         </form>
       )}
 
+      {showHint && (
+        <p className="mt-6 rounded-xl border border-dashed border-stone-300 px-5 py-4 text-sm text-stone-600">
+          Set a weekly goal (min) or limit (max) for a category, then type the hours you&apos;ll give it on each
+          day. Past days fill in from your calendars.
+        </p>
+      )}
+
       <WeekTable
         key={week.weekStart}
         weekStart={week.weekStart}
@@ -135,6 +149,9 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
         categories={categories}
         goals={goals}
         lastWeekDone={lastWeek.doneByCategory}
+        lastWeekTracked={isTracked(week.previousWeekStart)}
+        // With nothing tracked yet, the week shows as usual (all 0h) rather than "not tracked"
+        weekTracked={trackingStart === null || isTracked(week.weekStart)}
         actual={actual}
         typed={typed}
       />

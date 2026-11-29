@@ -2,6 +2,7 @@ import Link from "next/link";
 import { loadCalendarData } from "@/lib/calendar-data";
 import { directionOf, type GoalDirection } from "@/lib/goals";
 import { PLAN_CALENDAR_NAME } from "@/lib/plan-calendar";
+import { formatHours } from "@/lib/hours";
 import { createClient } from "@/lib/supabase/server";
 import type { Week } from "@/lib/week";
 import DayPlan, { type DayPlanRow } from "./day-plan";
@@ -46,19 +47,24 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
   const state = day.date < week.today ? "past" : day.date === week.today ? "today" : "future";
   const now = Date.now();
 
-  // Done so far (tracked events up to now) and scheduled still ahead (plan blocks after now),
-  // per category, inside this day
+  // Done so far (tracked events that have started, in full) and scheduled still ahead (plan
+  // blocks that haven't started), per category, inside this day. Whole events only, so the
+  // numbers match the calendar's 15-minute steps.
   const done: Record<string, number> = {};
   const scheduled: Record<string, number> = {};
+  // Done time this day without a category yet, for the inbox nudge
+  let uncategorizedHours = 0;
   for (const block of data.blocks) {
     if (!block.categoryId) {
+      if (block.kind === "tracked" && block.startMs < now) {
+        uncategorizedHours += hoursInside(block.startMs, block.endMs, day.startMs, day.endMs);
+      }
       continue;
     }
-    if (block.kind === "tracked") {
-      const hours = hoursInside(block.startMs, block.endMs, day.startMs, Math.min(day.endMs, now));
+    const hours = hoursInside(block.startMs, block.endMs, day.startMs, day.endMs);
+    if (block.kind === "tracked" && block.startMs < now) {
       done[block.categoryId] = (done[block.categoryId] ?? 0) + hours;
-    } else {
-      const hours = hoursInside(block.startMs, block.endMs, Math.max(day.startMs, now), day.endMs);
+    } else if (block.kind === "plan" && block.startMs >= now) {
       scheduled[block.categoryId] = (scheduled[block.categoryId] ?? 0) + hours;
     }
   }
@@ -128,8 +134,17 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
             canLog={data.hasLogCalendar}
             nowMinutes={nowMinutes}
           />
+          {uncategorizedHours > 0 && (
+            <p className="mt-3 px-1 text-sm text-stone-600">
+              {formatHours(uncategorizedHours)} of events this day still need a category.{" "}
+              <Link href={`/inbox?week=${week.weekStart}`} className="font-medium text-accent hover:underline">
+                Sort in the inbox
+              </Link>
+            </p>
+          )}
         </div>
-        <div className="min-w-0 flex-1 basis-[28rem]">
+        {/* One day doesn't need the whole width */}
+        <div className="min-w-0 flex-1 basis-[28rem] lg:max-w-xl">
           <WeekCalendar
             days={[day]}
             today={week.today}

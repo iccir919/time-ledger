@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { CategoryGroup } from "@/components/category-select";
 import type { GoalDirection } from "@/lib/goals";
+import GoalMeter from "@/components/goal-meter";
 import { formatHours } from "@/lib/hours";
 import PlanBlockDialog, { type BlockDraft } from "./plan-block-dialog";
 
@@ -39,7 +40,6 @@ type DayPlanProps = {
 
 // Below this, two hour counts are the same (floating point leftovers)
 const EPSILON = 0.005;
-const plain = (hours: number) => String(Number(hours.toFixed(2)));
 
 // "HH:MM" from minutes after midnight
 function toTime(minutes: number) {
@@ -56,9 +56,10 @@ function draftFor(categoryId: string, hours: number, date: string, nowMinutes: n
   return { kind: "plan", categoryId, date, start: toTime(start), end: toTime(end) };
 }
 
-// Plan → Day, above the timeline: each category planned for the day, as one bar.
-// Solid is done, striped is scheduled still ahead. The line under it splits the rest into
-// scheduled and unscheduled, so "am I on track today?" is answered at a glance.
+// Plan → Day, beside the timeline: each category planned for the day, as one bar against the
+// day's plan (the same bar as Week: solid done, gray scheduled still ahead, faint missed on a
+// past day, past the tick solid for a goal and striped for a limit). Under it, how much of the
+// rest has a time, with a button to schedule what doesn't.
 export default function DayPlan({
   date,
   state,
@@ -72,6 +73,17 @@ export default function DayPlan({
   nowMinutes,
 }: DayPlanProps) {
   const [draft, setDraft] = useState<BlockDraft | null>(null);
+
+  // Goals and limits read differently ("done" vs "used"), so with both, each gets a heading
+  const goalRows = rows.filter((row) => row.direction !== "at_most");
+  const limitRows = rows.filter((row) => row.direction === "at_most");
+  const sections =
+    goalRows.length > 0 && limitRows.length > 0
+      ? [
+          { title: "Goals", rows: goalRows },
+          { title: "Limits", rows: limitRows },
+        ]
+      : [{ title: null, rows }];
 
   return (
     <section
@@ -88,13 +100,16 @@ export default function DayPlan({
           </Link>
         </p>
       ) : (
-        <ul className="mt-4 space-y-5">
-          {rows.map((row) => {
+        sections.map((section) => (
+          <div key={section.title ?? "all"} className="mt-4">
+            {section.title && <h3 className="mb-3 text-xs font-medium text-stone-500">{section.title}</h3>}
+            <ul className="space-y-5">
+          {section.rows.map((row) => {
             const isLimit = row.direction === "at_most";
-            const doneShare = Math.min(1, row.done / row.plan);
-            const scheduledShare = isLimit ? 0 : Math.min(1 - doneShare, row.scheduled / row.plan);
+            // Scheduled time still ahead, up to what the plan still needs
+            const ahead = Math.min(row.scheduled, Math.max(0, row.plan - row.done));
             const unscheduled = Math.max(0, row.plan - row.done - row.scheduled);
-            const left = row.plan - row.done;
+            const past = row.done - row.plan;
 
             return (
               <li key={row.id}>
@@ -103,47 +118,31 @@ export default function DayPlan({
                     <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
                     <span className="truncate">{row.name}</span>
                   </span>
-                  <span className="shrink-0 text-sm tabular-nums">
-                    <span className="font-semibold">{plain(row.done)}</span>
-                    <span className="text-stone-500">
-                      {" "}
-                      of {formatHours(row.plan)} {isLimit ? "used" : "done"}
-                    </span>
+                  <span className="shrink-0 text-sm tabular-nums text-stone-500">
+                    <span className="font-semibold text-stone-900">{formatHours(row.done)}</span> done ·{" "}
+                    {formatHours(row.plan)} planned
+                    {past > EPSILON && <> · {isLimit ? `${formatHours(past)} over` : `+${formatHours(past)} extra`}</>}
                   </span>
                 </div>
 
-                <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-stone-100">
-                  <div style={{ width: `${doneShare * 100}%`, backgroundColor: row.color }} />
-                  <div
-                    style={{
-                      width: `${scheduledShare * 100}%`,
-                      background: `repeating-linear-gradient(135deg, ${row.color}66 0 4px, ${row.color}22 4px 8px)`,
-                    }}
-                  />
-                </div>
+                <GoalMeter
+                  className="mt-2.5"
+                  color={row.color}
+                  done={row.done}
+                  ahead={state === "past" ? 0 : ahead}
+                  missed={state === "past" ? Math.max(0, row.plan - row.done) : 0}
+                  target={row.plan}
+                  isLimit={isLimit}
+                />
 
                 {/* One line under the bar, always there so rows keep their height */}
-                <div className="mt-1.5 flex min-h-8 items-center justify-between gap-3 text-sm">
-                  {isLimit ? (
-                    left < -EPSILON ? (
-                      <span className="text-stone-500">{formatHours(-left)} over</span>
-                    ) : (
-                      <span className="text-stone-500">
-                        {formatHours(left)} room {state === "today" ? "today" : ""}
-                      </span>
-                    )
-                  ) : left <= EPSILON ? (
-                    <span className="text-teal-700">Done for the day</span>
-                  ) : state === "past" ? (
-                    <span className="text-amber-700">{formatHours(left)} missed</span>
-                  ) : (
+                <div className="mt-1.5 flex min-h-8 items-center justify-between gap-3 text-sm text-stone-500">
+                  {state !== "past" && !isLimit && (row.scheduled > EPSILON || unscheduled > EPSILON) && (
                     <>
-                      <span className="text-stone-500">
+                      <span>
                         {row.scheduled > EPSILON && <>{formatHours(row.scheduled)} scheduled</>}
                         {row.scheduled > EPSILON && unscheduled > EPSILON && " · "}
-                        {unscheduled > EPSILON && (
-                          <span className="text-amber-700">{formatHours(unscheduled)} unscheduled</span>
-                        )}
+                        {unscheduled > EPSILON && <>{formatHours(unscheduled)} not scheduled</>}
                       </span>
                       {unscheduled > EPSILON && canPlan && (
                         <button
@@ -160,7 +159,9 @@ export default function DayPlan({
               </li>
             );
           })}
-        </ul>
+            </ul>
+          </div>
+        ))
       )}
 
       {draft && (

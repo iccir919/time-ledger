@@ -1,16 +1,11 @@
 import Link from "next/link";
-import GoalBar from "@/components/goal-bar";
-import GoalStatusLabel from "@/components/goal-status-label";
+import GoalMeter, { faintOf, meterLabel, stripeOf } from "@/components/goal-meter";
 import { loadCalendarData } from "@/lib/calendar-data";
-import { directionOf, goalProgress, goalStatus, overLimits } from "@/lib/goals";
-import { clockHours, overlapHours, overlapNote } from "@/lib/clock-time";
-import OverlapNote from "@/components/overlap-note";
-import TodayCard from "./today-card";
-import { formatHours, hoursWithin } from "@/lib/hours";
+import { clockHours } from "@/lib/clock-time";
+import { directionOf, type GoalDirection } from "@/lib/goals";
+import { formatHours } from "@/lib/hours";
 import { combinePlans, doneSoFar, hoursByDay, sumByCategory } from "@/lib/plan-math";
-import { notScheduledRows } from "@/lib/not-scheduled";
 import { createClient } from "@/lib/supabase/server";
-import { loadTrends } from "@/lib/trends";
 import type { Week } from "@/lib/week";
 
 type OverviewProps = {
@@ -19,395 +14,344 @@ type OverviewProps = {
   week: Week;
 };
 
-// The dashboard: how today and this week are going, at a glance
+const LEGEND_COLOR = "#78716c";
+
+// The dashboard: a glimpse of today, the week as bars against its goals, and what needs you.
+// Each card gives the headline and links to the view where the detail lives (Day, Week).
 export default async function Overview({ userId, timeZone, week }: OverviewProps) {
   const supabase = await createClient();
 
-  const [calendar, goalsResult, nextGoalsResult, eventsResult, trackedResult, trends, dayPlansResult] =
-    await Promise.all([
-      // Today's calendar: plan blocks and tracked events, plus the categories
-      loadCalendarData(userId, timeZone, week),
-      supabase
-        .from("weekly_budgets")
-        .select("category_id, goal, direction")
-        .eq("week_start", week.weekStart),
-      supabase
-        .from("weekly_budgets")
-        .select("id", { count: "exact", head: true })
-        .eq("week_start", week.nextWeekStart),
-      supabase
-        .from("events")
-        .select("category_id, start_at, end_at")
-        .lt("start_at", week.end.toISOString())
-        .gt("end_at", week.start.toISOString()),
-      supabase.from("tracked_calendars").select("id", { count: "exact", head: true }),
-      // All of history, so the average week has as many full weeks as possible
-      loadTrends(timeZone, "all"),
-      // Hours typed into the Plan grid this week, so planned time matches the Plan page
-      supabase
-        .from("daily_plans")
-        .select("category_id, plan_date, planned_hours")
-        .gte("plan_date", week.days[0].date)
-        .lte("plan_date", week.days[week.days.length - 1].date),
-    ]);
+  const [calendar, goalsResult, nextGoalsResult, eventsResult, trackedResult, dayPlansResult] = await Promise.all([
+    // This week's plan blocks and tracked events, plus the categories
+    loadCalendarData(userId, timeZone, week),
+    supabase.from("weekly_budgets").select("category_id, goal, direction").eq("week_start", week.weekStart),
+    supabase
+      .from("weekly_budgets")
+      .select("id", { count: "exact", head: true })
+      .eq("week_start", week.nextWeekStart),
+    supabase
+      .from("events")
+      .select("category_id, start_at, end_at")
+      .lt("start_at", week.end.toISOString())
+      .gt("end_at", week.start.toISOString()),
+    supabase.from("tracked_calendars").select("id", { count: "exact", head: true }),
+    supabase
+      .from("daily_plans")
+      .select("category_id, plan_date, planned_hours")
+      .gte("plan_date", week.days[0].date)
+      .lte("plan_date", week.days[week.days.length - 1].date),
+  ]);
 
-  if (goalsResult.error) {
-    throw new Error(goalsResult.error.message);
-  }
-  if (eventsResult.error) {
-    throw new Error(eventsResult.error.message);
-  }
-  if (dayPlansResult.error) {
-    throw new Error(dayPlansResult.error.message);
+  for (const result of [goalsResult, eventsResult, dayPlansResult]) {
+    if (result.error) {
+      throw new Error(result.error.message);
+    }
   }
 
   const categories = calendar.groups.flatMap((group) => group.categories);
   const now = Date.now();
-  // Only what's happened so far counts as done: later events wait until their time comes
-  const events = doneSoFar(eventsResult.data, now);
+  // Done time: events that have started, counted in full
+  const events = doneSoFar(eventsResult.data ?? [], now);
 
-  // This week: hours done per category (only categorized events count, like the Plan grid)
-  const doneByCategory = new Map<string, number>();
-  for (const event of events) {
-    if (event.category_id) {
-      const hours = hoursWithin(event.start_at, event.end_at, week.start, week.end);
-      doneByCategory.set(event.category_id, (doneByCategory.get(event.category_id) ?? 0) + hours);
-    }
-  }
-  // Each category's hours added up (the bar's pieces), and the real hours they cover, with
-  // overlapping events counted once (the total)
-  const doneTotal = [...doneByCategory.values()].reduce((sum, h) => sum + h, 0);
-  const doneIntervals = events
-    .filter((event) => event.category_id)
-    .map((event) => ({ startMs: Date.parse(event.start_at), endMs: Date.parse(event.end_at) }));
-  const doneClock = clockHours(doneIntervals, week.start.getTime(), week.end.getTime());
-  const doneNote = overlapNote(overlapHours(doneIntervals, week.start.getTime(), week.end.getTime()), formatHours);
-
-  // Plan time still ahead this week: the hours typed per day, counted like the Plan page
+  // Done and typed hours per category per day, and the plan still ahead (like Week)
   const actual = hoursByDay(
     events.map((event) => ({ categoryId: event.category_id, startAt: event.start_at, endAt: event.end_at })),
     week.days
   ).total;
   const typed: Record<string, number> = {};
-  for (const plan of dayPlansResult.data) {
+  for (const plan of dayPlansResult.data ?? []) {
     typed[`${plan.category_id}:${plan.plan_date}`] = Number(plan.planned_hours);
   }
-  const { planned, plannedAhead } = combinePlans({
+  const { plannedAhead } = combinePlans({
     categoryIds: categories.map((category) => category.id),
     days: week.days,
     today: week.today,
     typed,
     actual,
   });
+  const doneByCategory = sumByCategory(actual);
   const aheadByCategory = sumByCategory(plannedAhead);
 
-  // Goals for categories that have one (0 counts: it's a limit), in category order
-  const goalByCategory = new Map(goalsResult.data.map((goal) => [goal.category_id, goal]));
-  const goalRows = categories
-    .filter((category) => goalByCategory.has(category.id))
-    .map((category) => ({
-      ...category,
-      goal: Number(goalByCategory.get(category.id)!.goal),
-      direction: directionOf(
-        Number(goalByCategory.get(category.id)!.goal),
-        goalByCategory.get(category.id)!.direction === "at_most" ? "at_most" : "at_least"
-      ),
-      done: doneByCategory.get(category.id) ?? 0,
-      ahead: aheadByCategory.get(category.id) ?? 0,
-    }));
+  // This week's goals, in category order: goals first, then limits
+  const goalRows = (goalsResult.data ?? [])
+    .map((row) => {
+      const category = categories.find((candidate) => candidate.id === row.category_id);
+      if (!category) {
+        return null;
+      }
+      const goal = Number(row.goal);
+      const direction = directionOf(goal, row.direction as GoalDirection);
+      return {
+        ...category,
+        goal,
+        isLimit: direction === "at_most",
+        done: doneByCategory.get(category.id) ?? 0,
+        ahead: aheadByCategory.get(category.id) ?? 0,
+        order: categories.indexOf(category),
+      };
+    })
+    .filter((row) => row !== null)
+    .sort((a, b) => a.order - b.order);
+  const weekGroups = [
+    { title: "Goals", rows: goalRows.filter((row) => !row.isLimit) },
+    { title: "Limits", rows: goalRows.filter((row) => row.isLimit) },
+  ].filter((group) => group.rows.length > 0);
 
-  // Where this week went: categories with time, most first.
-  // For a category past its limit, "over" is the part past it (striped in the bar).
-  const overByCategory = new Map(overLimits(goalRows).map((row) => [row.id, row.done - row.goal]));
-  const spent = categories
-    .map((category) => ({
-      ...category,
-      hours: doneByCategory.get(category.id) ?? 0,
-      over: overByCategory.get(category.id) ?? 0,
-    }))
-    .filter((category) => category.hours > 0)
-    .sort((a, b) => b.hours - a.hours);
-  const overTotal = spent.reduce((sum, category) => sum + category.over, 0);
-  // All goals added up, for the goals card's header (shown only with 2 or more goals).
-  // Each goal counts only up to itself.
-  const progress = goalProgress(goalRows);
-
-  // Today: just today's column of the calendar
-  const todayDay = calendar.days.find((day) => day.date === week.today)!;
-  // Real hours today so far, with overlapping events counted once
-  const doneToday = clockHours(
-    calendar.blocks.filter((block) => block.kind === "tracked"),
-    todayDay.startMs,
-    Math.min(todayDay.endMs, now)
+  // The week's real hours, with overlapping events counted once
+  const weekDone = clockHours(
+    events
+      .filter((event) => event.category_id)
+      .map((event) => ({ startMs: Date.parse(event.start_at), endMs: Date.parse(event.end_at) })),
+    week.start.getTime(),
+    week.end.getTime()
   );
-  // Planned time still ahead today, counted the same way as the week's
-  const plannedLeft = Object.entries(plannedAhead)
-    .filter(([key]) => key.endsWith(`:${week.today}`))
-    .reduce((sum, [, hours]) => sum + hours, 0);
 
-  // Needs attention
+  // Today: each category with hours typed for today, done against that plan
+  const todayDay = calendar.days.find((day) => day.date === week.today)!;
+  const limitIds = new Set(goalRows.filter((row) => row.isLimit).map((row) => row.id));
+  const todayRows = categories
+    .filter((category) => (typed[`${category.id}:${week.today}`] ?? 0) > 0)
+    .map((category) => ({
+      ...category,
+      plan: typed[`${category.id}:${week.today}`],
+      done: actual[`${category.id}:${week.today}`] ?? 0,
+      isLimit: limitIds.has(category.id),
+    }));
+  const doneToday = clockHours(
+    calendar.blocks.filter((block) => block.kind === "tracked" && block.startMs < now),
+    todayDay.startMs,
+    todayDay.endMs
+  );
+
+  // The next Plan calendar block today that hasn't started
+  const nextBlock = calendar.blocks
+    .filter((block) => block.kind === "plan" && block.startMs >= now && block.startMs < todayDay.endMs)
+    .sort((a, b) => a.startMs - b.startMs)[0];
+  const timeLabel = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" });
+
+  // Needs attention: only things you can act on
+  const weekStillOpen = week.days[week.days.length - 1].date >= week.today;
+  const shortGoals = weekStillOpen
+    ? goalRows.filter((row) => !row.isLimit && row.done + row.ahead < row.goal - 0.005)
+    : [];
   const noTrackedCalendars = (trackedResult.count ?? 0) === 0;
   const uncategorizedCount = events.filter((event) => !event.category_id).length;
   // Friday, Saturday, or Sunday (days 4 to 6, counting Monday as 0)
   const isLateInWeek = week.days.findIndex((day) => day.date === week.today) >= 4;
   const needsNextWeekGoals = isLateInWeek && (nextGoalsResult.count ?? 0) === 0;
-  // Today's plan that isn't done or on a calendar yet
-  const needsATime = notScheduledRows({
-    categories,
-    plannedOf: (categoryId) => planned[`${categoryId}:${week.today}`] ?? 0,
-    blocks: calendar.blocks,
-    dayStartMs: todayDay.startMs,
-    dayEndMs: todayDay.endMs,
-    nowMs: now,
-  });
+  const nothingToDo =
+    !noTrackedCalendars &&
+    uncategorizedCount === 0 &&
+    shortGoals.length === 0 &&
+    !needsNextWeekGoals &&
+    !calendar.planMissing;
 
-  // Trends: this week so far next to the average full week (once there are 2)
-  // Real hours per week (overlapping events counted once)
-  const weekTotals = (trends?.weeks ?? []).map((week) => week.clockHours);
-  // Full weeks: all 7 days in the history, and not this week
-  const fullWeekTotals = weekTotals.filter(
-    (_, index) => trends!.weeks[index].dayCount === 7 && !trends!.weeks[index].isCurrent
+  const dateLabel = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "long", month: "short", day: "numeric" });
+  const rangeLabel = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" });
+  const linkClass = "shrink-0 text-sm font-medium text-accent hover:underline";
+
+  const legend = (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-stone-500">
+      {[
+        { label: "Done", background: LEGEND_COLOR },
+        { label: "Planned", background: "#d6d3d1" },
+        { label: "Missed", background: faintOf(LEGEND_COLOR) },
+        { label: "Over a limit", background: stripeOf(LEGEND_COLOR) },
+      ].map((item) => (
+        <span key={item.label} className="flex items-center gap-1.5">
+          <span className="h-2 w-3.5 rounded-sm" style={{ background: item.background }} />
+          {item.label}
+        </span>
+      ))}
+      <span className="flex items-center gap-1.5">
+        <span className="h-3 w-0.5 rounded-full bg-stone-900" />
+        Goal or plan
+      </span>
+    </div>
   );
-  const averageWeek =
-    fullWeekTotals.length >= 2
-      ? fullWeekTotals.reduce((sum, h) => sum + h, 0) / fullWeekTotals.length
-      : null;
-
-  const dateLabel = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    weekday: "long",
-    month: "short",
-    day: "numeric",
-  });
 
   return (
     <>
       <p className="mt-1 text-stone-600">{dateLabel.format(now)}</p>
-      {/* Where this week went: one bar split by category, biggest first */}
-      {spent.length > 0 && (
-        <section className="mt-6 rounded-xl border border-stone-200 bg-white p-5">
-          <div className="flex items-baseline justify-between gap-4">
-            <h2 className="font-semibold">Where this week went</h2>
-            <Link href="/trends" className="text-sm font-medium text-accent hover:underline">
-              See trends
-            </Link>
-          </div>
-          {/* Like the Plan page: done leaves out time past limits, which shows on its own */}
-          <p className="mt-1 text-sm text-stone-500">
-            {formatHours(Math.max(0, doneClock - overTotal))} done
-            {doneNote && (
-              <>
-                {" "}
-                · <OverlapNote text={doneNote} />
-              </>
-            )}
-            {overTotal > 0 && (
-              <>
-                {" "}
-                · <span className="text-stone-400">{formatHours(overTotal)} over limits</span>
-              </>
-            )}
-          </p>
-          {/* Left of 0: time past limits, striped. Right of 0: the rest, solid, biggest first. */}
-          <div className="relative mt-3">
-            <div className="flex h-3 overflow-hidden rounded-full bg-stone-100">
-              {spent
-                .filter((category) => category.over > 0)
-                .map((category) => (
-                  <div
-                    key={category.id}
-                    title={`${category.name}: ${formatHours(category.over)} over limit`}
-                    style={{
-                      width: `${(category.over / doneTotal) * 100}%`,
-                      background: `repeating-linear-gradient(135deg, ${category.color} 0 3px, ${category.color}66 3px 6px)`,
-                    }}
-                  />
-                ))}
-              {spent
-                .filter((category) => category.hours - category.over > 0)
-                .map((category) => (
-                  <div
-                    key={category.id}
-                    title={`${category.name}: ${formatHours(category.hours - category.over)}`}
-                    style={{
-                      width: `${((category.hours - category.over) / doneTotal) * 100}%`,
-                      backgroundColor: category.color,
-                    }}
-                  />
-                ))}
-            </div>
-            {/* The 0 mark, only needed when something went over */}
-            {overTotal > 0 && (
-              <span
-                className="absolute -top-1 h-5 border-l-2 border-stone-700"
-                style={{ left: `${(overTotal / doneTotal) * 100}%` }}
-              />
-            )}
-          </div>
-          <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-stone-600">
-            {spent.map((category) => (
-              <span key={category.id} className="flex items-center gap-2">
-                <span className="size-2.5 rounded-full" style={{ backgroundColor: category.color }} />
-                {category.name}
-                <span className="text-xs tabular-nums text-stone-400">                  {/* "4.5h over" when all of it is past the limit, "3h · 1h over" when part is */}
-                  {category.over >= category.hours - 0.001
-                    ? `${formatHours(category.over)} over`
-                    : category.over > 0
-                      ? `${formatHours(category.hours)} · ${formatHours(category.over)} over`
-                      : formatHours(category.hours)}
-                </span>
-              </span>
-            ))}
-          </div>
-        </section>
-      )}
 
-      <div className="mt-4 grid items-start gap-4 md:grid-cols-2">
-        {/* Today: as a calendar, or by category (a switch on the card picks) */}
-        <TodayCard
-          day={todayDay}
-          nowMinutes={calendar.nowMinutes}
-          blocks={calendar.blocks}
-          canAddBlocks={calendar.hasPlanCalendar}
-          canLog={calendar.hasLogCalendar}
-          groups={calendar.groups}
-          timeZone={timeZone}
-          doneToday={doneToday}
-          plannedLeft={plannedLeft}
-          needsATime={needsATime}
-          days={calendar.days.map((day) => ({ date: day.date, label: day.label }))}
-          plannedLeftNames={categories
-            .filter((category) => (plannedAhead[`${category.id}:${week.today}`] ?? 0) >= 0.01)
-            .map((category) => category.name)}
-        />
-
-        <div className="space-y-4">
-          {/* Needs attention: only things you can act on */}
+      <div className="mt-6 flex flex-wrap items-start gap-4">
+        <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-4">
+          {/* Today: each planned category against today's plan, and what's next */}
           <section className="rounded-xl border border-stone-200 bg-white p-5">
-            <h2 className="font-semibold">Needs attention</h2>
-            <ul className="mt-3 space-y-2 text-sm">
-              {noTrackedCalendars && (
-                <li>
-                  No calendars are tracked yet.{" "}
-                  <Link href="/calendars" className="font-medium text-accent hover:underline">
-                    Choose calendars
-                  </Link>
-                </li>
-              )}
-              {uncategorizedCount > 0 && (
-                <li>
-                  {uncategorizedCount === 1 ? "1 event needs" : `${uncategorizedCount} events need`} a
-                  category.{" "}
-                  <Link
-                    href={`/inbox?week=${week.weekStart}`}
-                    className="font-medium text-accent hover:underline"
-                  >
-                    Sort them
-                  </Link>
-                </li>
-              )}
-              {needsNextWeekGoals && (
-                <li>
-                  Next week has no goals yet.{" "}
-                  <Link
-                    href={`/budget?view=week&week=${week.nextWeekStart}`}
-                    className="font-medium text-accent hover:underline"
-                  >
-                    Set goals
-                  </Link>
-                </li>
-              )}
-              {calendar.planMissing && (
-                <li>
-                  Your Plan calendar was deleted in Google.{" "}
-                  <Link href="/calendars" className="font-medium text-accent hover:underline">
-                    Create a new one
-                  </Link>
-                </li>
-              )}
-              {!noTrackedCalendars &&
-                uncategorizedCount === 0 &&
-                !needsNextWeekGoals &&
-                !calendar.planMissing && <li className="text-stone-500">You&apos;re all caught up.</li>}
-            </ul>
-
-            {averageWeek !== null && (
-              <p className="mt-4 border-t border-stone-100 pt-3 text-sm text-stone-500">
-                So far this week: {formatHours(weekTotals[weekTotals.length - 1])}. Your average week:{" "}
-                {formatHours(averageWeek)}.
-              </p>
-            )}
-          </section>
-
-          {/* This week's goals */}
-          <section className="rounded-xl border border-stone-200 bg-white p-5">
-            {/* A quiet total in the header, only when there's more than one goal to add up */}
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <h2 className="font-semibold">This week&apos;s goals</h2>
-              {progress && progress.count > 1 && (
-                <p className="text-sm text-stone-500">
-                  <span className="font-medium text-stone-900">{Number(progress.done.toFixed(2))}</span> of{" "}
-                  {formatHours(progress.total)}
-                </p>
-              )}
+            <div className="flex items-baseline justify-between gap-4">
+              <h2 className="font-semibold">Today</h2>
+              <Link href="/budget?view=day" className={linkClass}>
+                Open Day
+              </Link>
             </div>
+            <p className="mt-1 text-sm text-stone-500">{formatHours(doneToday)} done</p>
 
-            {goalRows.length === 0 ? (
-              <p className="mt-3 text-sm text-stone-500">
-                No goals this week.{" "}
+            {todayRows.length === 0 ? (
+              <p className="mt-4 text-sm text-stone-500">
+                No hours planned for today.{" "}
                 <Link href="/budget?view=week" className="font-medium text-accent hover:underline">
-                  Set goals on the Plan page
+                  Plan them in Week
                 </Link>
               </p>
             ) : (
-              <ul className="mt-3 space-y-3">
-                {goalRows.map((row) => {
-                  const status = goalStatus(row.goal, row.done, row.ahead, row.direction);
-                  const isLimit = row.direction === "at_most";
+              <ul className="mt-4 space-y-4">
+                {todayRows.map((row) => {
+                  const past = row.done - row.plan;
                   return (
-                    <li key={row.id} className="text-sm">
-                      {/* Name and numbers, then the bar, then the status: one line each */}
-                      <div className="flex items-center justify-between gap-3">
-                        <span className="flex items-center gap-2 truncate">
-                          <span
-                            className="size-2.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: row.color }}
-                          />
-                          {row.name}
+                    <li key={row.id}>
+                      <div className="flex items-baseline justify-between gap-3 text-sm">
+                        <span className="flex min-w-0 items-center gap-2 font-medium">
+                          <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
+                          <span className="truncate">{row.name}</span>
                         </span>
-                        <span className="shrink-0 tabular-nums">
-                          <span>
-                            {Number(row.done.toFixed(2))}
-                          </span>
-                          <span className="text-stone-500">
-                            {isLimit && row.done > row.goal ? " over " : " of "}
-                            {formatHours(row.goal)}
-                            {isLimit ? " max" : ""}
-                          </span>
+                        <span className="shrink-0 tabular-nums text-stone-500">
+                          <span className="font-semibold text-stone-900">{formatHours(row.done)}</span> done ·{" "}
+                          {formatHours(row.plan)} planned
+                          {past > 0.005 && (
+                            <> · {row.isLimit ? `${formatHours(past)} over` : `+${formatHours(past)} extra`}</>
+                          )}
                         </span>
                       </div>
-                      {/* Solid = done, light = planned ahead, a line at the goal, and anything past it */}
-                      <GoalBar
-                        goal={row.goal}
-                        done={row.done}
-                        ahead={row.ahead}
-                        direction={row.direction}
+                      <GoalMeter
+                        className="mt-2"
                         color={row.color}
-                        className="mt-1.5"
+                        done={row.done}
+                        ahead={Math.max(0, row.plan - row.done)}
+                        target={row.plan}
+                        isLimit={row.isLimit}
                       />
-                      {/* "Over limit" is already said by "4.5 over 0h max" above */}
-                      {status.tone !== "over" && (
-                        <p className="mt-1 text-xs">
-                          <GoalStatusLabel status={status} />
-                        </p>
-                      )}
                     </li>
                   );
                 })}
               </ul>
             )}
+
+            {calendar.hasPlanCalendar && (
+              <div className="mt-4 flex items-baseline justify-between gap-4 border-t border-stone-100 pt-3 text-sm">
+                <span className="text-stone-500">Next up</span>
+                {nextBlock ? (
+                  <span className="text-right">
+                    {nextBlock.title} · {timeLabel.format(nextBlock.startMs)} to {timeLabel.format(nextBlock.endMs)}
+                  </span>
+                ) : (
+                  <span>Nothing else scheduled today</span>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* Needs attention: only things you can act on */}
+          <section className="rounded-xl border border-stone-200 bg-white p-5">
+            <h2 className="font-semibold">Needs attention</h2>
+            <ul className="mt-3 space-y-2.5 text-sm">
+              {noTrackedCalendars && (
+                <li className="flex items-baseline justify-between gap-3">
+                  <span>No calendars are tracked yet</span>
+                  <Link href="/calendars" className={linkClass}>
+                    Choose calendars
+                  </Link>
+                </li>
+              )}
+              {shortGoals.map((row) => (
+                <li key={row.id} className="flex items-baseline justify-between gap-3">
+                  <span>
+                    {row.name}: {Number((row.done + row.ahead).toFixed(2))} of {formatHours(row.goal)} planned this week
+                  </span>
+                  <Link href="/budget?view=week" className={linkClass}>
+                    Plan week
+                  </Link>
+                </li>
+              ))}
+              {uncategorizedCount > 0 && (
+                <li className="flex items-baseline justify-between gap-3">
+                  <span>{uncategorizedCount === 1 ? "1 event needs" : `${uncategorizedCount} events need`} a category</span>
+                  <Link href={`/inbox?week=${week.weekStart}`} className={linkClass}>
+                    Sort them
+                  </Link>
+                </li>
+              )}
+              {needsNextWeekGoals && (
+                <li className="flex items-baseline justify-between gap-3">
+                  <span>Next week has no goals yet</span>
+                  <Link href={`/budget?view=week&week=${week.nextWeekStart}`} className={linkClass}>
+                    Set goals
+                  </Link>
+                </li>
+              )}
+              {calendar.planMissing && (
+                <li className="flex items-baseline justify-between gap-3">
+                  <span>Your Plan calendar was deleted in Google</span>
+                  <Link href="/calendars" className={linkClass}>
+                    Create a new one
+                  </Link>
+                </li>
+              )}
+              {nothingToDo && <li className="text-stone-500">You&apos;re all caught up.</li>}
+            </ul>
           </section>
         </div>
+
+        {/* This week: each goal and limit as the same bar Week uses */}
+        <section className="min-w-0 flex-[1.4_1_26rem] rounded-xl border border-stone-200 bg-white p-5">
+          <div className="flex items-baseline justify-between gap-4">
+            <div>
+              <h2 className="font-semibold">This week</h2>
+              <p className="mt-0.5 text-sm text-stone-500">
+                {rangeLabel.format(week.start)} to {rangeLabel.format(week.days[6].start)} · {formatHours(weekDone)} done
+              </p>
+            </div>
+            <Link href="/budget?view=week" className={linkClass}>
+              Open Week
+            </Link>
+          </div>
+
+          {weekGroups.length === 0 ? (
+            <p className="mt-4 text-sm text-stone-500">
+              No goals this week.{" "}
+              <Link href="/budget?view=week" className="font-medium text-accent hover:underline">
+                Set goals in Week
+              </Link>
+            </p>
+          ) : (
+            <>
+              <div className="mt-4">{legend}</div>
+              {weekGroups.map((group) => (
+                <div key={group.title} className="mt-5">
+                  <h3 className="text-xs font-medium text-stone-500">{group.title}</h3>
+                  <ul className="mt-3 space-y-4">
+                    {group.rows.map((row) => {
+                      const text = meterLabel(row.done, row.ahead, row.goal, row.isLimit);
+                      return (
+                        <li
+                          key={row.id}
+                          className="grid grid-cols-[7.5rem_minmax(0,1fr)_6.5rem] items-center gap-3 text-sm"
+                        >
+                          <span className="flex min-w-0 items-center gap-2 font-medium">
+                            <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
+                            <span className="truncate">{row.name}</span>
+                          </span>
+                          <GoalMeter
+                            height={10}
+                            headroom
+                            color={row.color}
+                            done={row.done}
+                            ahead={row.ahead}
+                            target={row.goal}
+                            isLimit={row.isLimit}
+                          />
+                          <span className="text-right tabular-nums">
+                            <span className="font-medium">{text.total}</span>
+                            {text.past && <span className="block text-xs text-stone-500">{text.past}</span>}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </>
+          )}
+        </section>
       </div>
     </>
   );
