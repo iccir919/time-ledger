@@ -155,6 +155,7 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
             canLog={data.hasLogCalendar}
             groups={data.groups}
             timeZone={timeZone}
+            addOnTop
           />
         </div>
       </div>

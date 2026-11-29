@@ -84,6 +84,8 @@ type WeekCalendarProps = {
   // Something to show under each day's name in the header, keyed by date (Week's calendar puts
   // the day's hours there)
   dayExtras?: Record<string, ReactNode>;
+  // Put the "Add time" button above the calendar instead of below (Day does)
+  addOnTop?: boolean;
 };
 
 // Place one day's blocks: cut them to the day, then put overlapping blocks side by side
@@ -224,6 +226,7 @@ export default function WeekCalendar({
   headerHref,
   above,
   dayExtras,
+  addOnTop = false,
 }: WeekCalendarProps) {
   // Adding works when there's somewhere to write: the Plan calendar, the Log calendar, or both
   const canAdd = canAddBlocks || canLog;
@@ -309,6 +312,15 @@ export default function WeekCalendar({
     <div>
       <div className="min-w-0">
       {above}
+      {canAdd && addOnTop && (
+        <button
+          type="button"
+          onClick={openFromButton}
+          className="mb-3 w-full rounded-lg bg-accent px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-accent-hover"
+        >
+          Add time
+        </button>
+      )}
       {/* Phones: the whole week as a strip; the 3 days showing are marked */}
       {!isSingleDay && (
         <div className="mb-3 grid grid-cols-7 gap-1 md:hidden">
@@ -423,8 +435,8 @@ export default function WeekCalendar({
       </div>
       </div>
 
-      {/* Below the calendar, full width. Later an "Add event" button sits beside it. */}
-      {canAdd && (
+      {/* Below the calendar, full width, unless it's on top */}
+      {canAdd && !addOnTop && (
         <div className="mt-3 flex justify-center gap-3">
           <button
             type="button"

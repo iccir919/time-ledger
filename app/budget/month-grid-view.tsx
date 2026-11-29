@@ -341,34 +341,89 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
         </table>
       </div>
 
-      {/* Phones: a card per category, one line per week */}
+      {/* Phones: a card per category, each week its own block with a divider. Weeks before
+          tracking fold into one line. */}
       <div className="space-y-3 md:hidden">
-        {rows.map((row) => (
-          <section key={row.category.id} className="rounded-xl border border-stone-200 bg-white p-4">
-            <div className="flex items-baseline justify-between gap-3">
-              <span className="flex min-w-0 items-center gap-2 font-medium">
-                <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.category.color }} />
-                <span className="truncate">{row.category.name}</span>
-              </span>
-              <span className="shrink-0 text-sm tabular-nums">
-                <span className="font-semibold">{formatHours(row.done)}</span>
-                {row.planned > 0 && <span className="text-stone-500"> · {formatHours(row.done + row.planned)} est.</span>}
-              </span>
-            </div>
-            {row.hits && <p className="mt-1 text-xs text-stone-500">{row.hits}</p>}
-            <ul className="mt-3 space-y-3">
-              {columns.map((column, index) => (
-                <li key={column.week.weekStart} className="grid grid-cols-[3.25rem_minmax(0,1fr)_8.5rem] items-end gap-3">
-                  <Link href={column.href} className="text-xs text-stone-500 hover:underline">
-                    {column.label}
-                  </Link>
-                  {bars(row, index, 32)}
-                  {weekText(row, index, true)}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+        {rows.map((row) => {
+          const untracked = columns.filter((column) => column.state === "untracked");
+          const rangeLabel = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" });
+          return (
+            <section key={row.category.id} className="rounded-2xl border border-stone-200 bg-white px-3.5 pb-1 pt-3.5">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="flex min-w-0 items-center gap-2 text-base font-semibold">
+                  <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.category.color }} />
+                  <span className="truncate">{row.category.name}</span>
+                </span>
+                <span className="shrink-0 text-sm tabular-nums text-stone-500">
+                  <span className="font-semibold text-stone-900">{formatHours(row.done)}</span>
+                  {row.planned > 0 && <> · {formatHours(row.done + row.planned)} est.</>}
+                </span>
+              </div>
+              {(row.kind || row.hits || row.over > 0) && (
+                <p className="mt-0.5 text-xs text-stone-500">
+                  {[row.kind, row.hits, row.over > 0.005 ? `${formatHours(row.over)} over this month` : ""]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              )}
+
+              {untracked.length > 0 && (
+                <div className="mt-3 border-t border-stone-100 py-2.5 text-xs text-stone-400">
+                  {rangeLabel.format(untracked[0].week.start)} to{" "}
+                  {rangeLabel.format(untracked[untracked.length - 1].week.days[6].start)} · Not tracked
+                </div>
+              )}
+
+              {columns.map((column, index) => {
+                if (column.state === "untracked") {
+                  return null;
+                }
+                const cell = row.cells[index];
+                const past = cell.goal ? cell.done - cell.goal.goal : 0;
+                const note = [
+                  past > EPSILON ? (cell.goal!.isLimit ? `${formatHours(past)} over` : `+${formatHours(past)} extra`) : "",
+                  cell.planned > EPSILON
+                    ? `+${formatHours(cell.planned)} planned · ${formatHours(cell.done + cell.planned)} estimate`
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+                return (
+                  <div key={column.week.weekStart} className="border-t border-stone-100 py-3">
+                    <div className="flex items-baseline justify-between gap-3 text-sm">
+                      <Link
+                        href={column.href}
+                        className={`font-medium hover:underline ${column.state === "current" ? "text-sky-800" : ""}`}
+                      >
+                        Week of {column.label}
+                        {column.state === "current" && " · now"}
+                      </Link>
+                      <span className="tabular-nums">
+                        <span className="font-semibold">{formatHours(cell.done)}</span>
+                        {cell.goal && (
+                          <span className="text-stone-500">
+                            {" "}
+                            / {formatHours(cell.goal.goal)}
+                            {cell.goal.isLimit ? " max" : ""}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="mt-2">{bars(row, index, 44)}</div>
+                    <div className="mt-1 grid grid-cols-7 gap-[3px] text-center text-[10px] text-stone-400">
+                      {column.week.days.map((day, dayIndex) => (
+                        <Link key={day.date} href={`/budget?view=day&date=${day.date}`} aria-label={`Open ${day.date}`}>
+                          {DAY_LETTERS[dayIndex]}
+                        </Link>
+                      ))}
+                    </div>
+                    {note && <p className="mt-1.5 text-xs text-stone-500">{note}</p>}
+                  </div>
+                );
+              })}
+            </section>
+          );
+        })}
       </div>
 
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">

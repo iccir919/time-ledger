@@ -65,9 +65,12 @@ export function linesFor({
 export default function HourLines({
   lines,
   color,
+  columns = 1,
   className = "",
 }: {
   lines: HourLine[];
+  // Two side by side on phones, to save height
+  columns?: 1 | 2;
   // The category's color, for the done, missed and over swatches
   color: string;
   className?: string;
@@ -92,7 +95,11 @@ export default function HourLines({
   };
 
   return (
-    <dl className={`grid grid-cols-[0.75rem_1fr_auto] items-center gap-x-2 gap-y-0.5 text-xs tabular-nums ${className}`}>
+    <dl
+      className={`grid items-center gap-x-2 gap-y-1 text-xs tabular-nums ${
+        columns === 2 ? "grid-cols-[0.75rem_1fr_auto_0.75rem_1fr_auto]" : "grid-cols-[0.75rem_1fr_auto]"
+      } ${className}`}
+    >
       {lines.map((line) => (
         <div key={line.key} className="contents">
           <dt className="contents">
