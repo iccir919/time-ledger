@@ -1,6 +1,5 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import { loadPlanBlocks, nameKey } from "@/lib/plan-blocks";
 import { combinePlans, doneSoFar, hoursByDay } from "@/lib/plan-math";
 import { getWeek, type Week } from "@/lib/week";
 
@@ -14,10 +13,9 @@ export type WeekPlan = {
   doneByCategory: Record<string, number>;
 };
 
-// A week's done and still-planned time per category, counted like the Plan page
-// (each day's plan is the bigger of typed hours and Plan calendar blocks).
-// For Trends' "Done + planned" (this week, done so far) and the Plan page's goals
-// (any week, every tracked event counted, like the grid's cells).
+// A week's done and still-planned time per category. Plan is the hours typed per day;
+// Plan calendar blocks don't count. For Trends' "Done + planned" (this week) and the
+// Plan page's goals (any week).
 export async function loadWeekPlan(
   userId: string,
   timeZone: string,
@@ -26,8 +24,8 @@ export async function loadWeekPlan(
   const supabase = await createClient();
   const now = Date.now();
 
-  const [groupsResult, eventsResult, dayPlansResult, settingsResult] = await Promise.all([
-    supabase.from("category_groups").select("categories(id, name)"),
+  const [groupsResult, eventsResult, dayPlansResult] = await Promise.all([
+    supabase.from("category_groups").select("categories(id)"),
     supabase
       .from("events")
       .select("category_id, start_at, end_at")
@@ -38,17 +36,15 @@ export async function loadWeekPlan(
       .select("category_id, plan_date, planned_hours")
       .gte("plan_date", week.days[0].date)
       .lte("plan_date", week.days[week.days.length - 1].date),
-    supabase.from("user_settings").select("plan_calendar_id").maybeSingle(),
   ]);
 
-  for (const result of [groupsResult, eventsResult, dayPlansResult, settingsResult]) {
+  for (const result of [groupsResult, eventsResult, dayPlansResult]) {
     if (result.error) {
       throw new Error(result.error.message);
     }
   }
 
   const categories = (groupsResult.data ?? []).flatMap((group) => group.categories);
-  const categoryIdByName = new Map(categories.map((category) => [nameKey(category.name), category.id]));
 
   // Done time: only what's happened so far
   const actual = hoursByDay(
@@ -57,22 +53,8 @@ export async function loadWeekPlan(
       startAt: event.start_at,
       endAt: event.end_at,
     })),
-    week.days,
-    now
+    week.days
   ).total;
-
-  // Plan calendar blocks, matched to categories by title (a Google problem just means none)
-  const planCalendarId = settingsResult.data?.plan_calendar_id ?? null;
-  const planBlocks = planCalendarId ? (await loadPlanBlocks(userId, planCalendarId, week)).blocks : [];
-  const scheduled = hoursByDay(
-    planBlocks.map((block) => ({
-      categoryId: categoryIdByName.get(nameKey(block.title)) ?? null,
-      startAt: block.startAt,
-      endAt: block.endAt,
-    })),
-    week.days,
-    now
-  );
 
   const typed: Record<string, number> = {};
   for (const plan of dayPlansResult.data ?? []) {
@@ -84,8 +66,6 @@ export async function loadWeekPlan(
     days: week.days,
     today: week.today,
     typed,
-    scheduled: scheduled.total,
-    scheduledAhead: scheduled.ahead,
     actual,
   });
 

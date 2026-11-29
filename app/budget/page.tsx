@@ -219,11 +219,10 @@ async function Plan({ userId, timeZone, week, planStatus }: PlanProps) {
     }
   }
 
-  // Scheduled hours per category per day, from the Plan calendar's blocks,
-  // and the part of them still ahead (after now)
+  // Scheduled hours per category per day, from the Plan calendar's blocks.
+  // Shown in the grid's cells, but never counted as plan.
   const planCalendarId = settingsResult.data?.plan_calendar_id ?? null;
   const scheduled: Record<string, number> = {};
-  const scheduledAhead: Record<string, number> = {};
   const now = Date.now();
 
   const unmatchedTitles = new Set<string>();
@@ -252,12 +251,6 @@ async function Plan({ userId, timeZone, week, planStatus }: PlanProps) {
         if (hours > 0) {
           const key = `${categoryId}:${day.date}`;
           scheduled[key] = (scheduled[key] ?? 0) + hours;
-
-          const aheadFrom = new Date(Math.max(now, day.start.getTime()));
-          const ahead = hoursWithin(block.startAt, block.endAt, aheadFrom, day.end);
-          if (ahead > 0) {
-            scheduledAhead[key] = (scheduledAhead[key] ?? 0) + ahead;
-          }
         }
       }
     }
@@ -269,14 +262,12 @@ async function Plan({ userId, timeZone, week, planStatus }: PlanProps) {
     typed[`${plan.category_id}:${plan.plan_date}`] = Number(plan.planned_hours);
   }
 
-  // Each day's plan (the bigger of typed and scheduled), and the part still ahead
+  // Each day's plan (the hours typed), and the part still ahead
   const { plannedAhead } = combinePlans({
     categoryIds: [...categoryById.keys()],
     days: week.days,
     today: week.today,
     typed,
-    scheduled,
-    scheduledAhead,
     actual,
   });
 

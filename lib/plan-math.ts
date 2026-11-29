@@ -1,21 +1,24 @@
 import { hoursWithin } from "@/lib/hours";
 
-// How the app counts plans, shared by the Plan page and the dashboard so they always agree.
-// Every map is keyed by "<categoryId>:<date>".
+// How the app counts plans, shared by the Plan page, the dashboard and Trends so they
+// always agree. Every map is keyed by "<categoryId>:<date>".
+//
+// The words, each with one meaning:
+// - Goal: a week's target for a category (weekly_budgets)
+// - Plan: hours typed for a category on a day (daily_plans)
+// - Scheduled: Plan calendar blocks, which give plan hours a time. Never counted as plan.
+// - Done: time from tracked calendars that has already happened (events)
 
 type Day = { date: string; start: Date; end: Date };
 
 const keyOf = (categoryId: string, date: string) => `${categoryId}:${date}`;
 
-// Hours per category per day from timed things (events, or plan blocks), split at midnight.
-// Also the part of each still after `now`, for plan blocks.
+// Hours per category per day from timed things (events, or plan blocks), split at midnight
 export function hoursByDay(
   items: { categoryId: string | null; startAt: string; endAt: string }[],
-  days: Day[],
-  now: number
+  days: Day[]
 ) {
   const total: Record<string, number> = {};
-  const ahead: Record<string, number> = {};
   for (const item of items) {
     if (!item.categoryId) {
       continue;
@@ -27,36 +30,25 @@ export function hoursByDay(
       }
       const key = keyOf(item.categoryId, day.date);
       total[key] = (total[key] ?? 0) + hours;
-
-      const aheadFrom = new Date(Math.max(now, day.start.getTime()));
-      const later = hoursWithin(item.startAt, item.endAt, aheadFrom, day.end);
-      if (later > 0) {
-        ahead[key] = (ahead[key] ?? 0) + later;
-      }
     }
   }
-  return { total, ahead };
+  return { total };
 }
 
-// A day's plan is whichever is bigger: the hours typed, or the hours scheduled as blocks.
-// So scheduling hours you already typed doesn't count them twice.
-// Planned ahead: later days count their whole plan; today counts what you typed minus what's
-// already done, or the blocks still ahead if that's more; past days count none.
+// Each day's plan is the hours typed for it. Calendar blocks don't change it.
+// Planned ahead: later days count their whole plan; today counts what's typed minus what's
+// already done; past days count none.
 export function combinePlans({
   categoryIds,
   days,
   today,
   typed,
-  scheduled,
-  scheduledAhead,
   actual,
 }: {
   categoryIds: string[];
   days: { date: string }[];
   today: string;
   typed: Record<string, number>;
-  scheduled: Record<string, number>;
-  scheduledAhead: Record<string, number>;
   actual: Record<string, number>;
 }) {
   const planned: Record<string, number> = {};
@@ -64,19 +56,14 @@ export function combinePlans({
   for (const categoryId of categoryIds) {
     for (const day of days) {
       const key = keyOf(categoryId, day.date);
-      const typedHours = typed[key] ?? 0;
-      const plan = Math.max(typedHours, scheduled[key] ?? 0);
+      const plan = typed[key] ?? 0;
       if (plan === 0) {
         continue;
       }
       planned[key] = plan;
 
       const ahead =
-        day.date > today
-          ? plan
-          : day.date === today
-            ? Math.max(typedHours - (actual[key] ?? 0), scheduledAhead[key] ?? 0)
-            : 0;
+        day.date > today ? plan : day.date === today ? Math.max(0, plan - (actual[key] ?? 0)) : 0;
       if (ahead > 0) {
         plannedAhead[key] = ahead;
       }
@@ -94,6 +81,7 @@ export function sumByCategory(values: Record<string, number>) {
   }
   return sums;
 }
+
 // Done time is only what has happened: events that haven't started yet are left out, and one
 // that's going on now counts up to now. Works on any rows with start_at and end_at.
 export function doneSoFar<T extends { start_at: string; end_at: string }>(events: T[], now = Date.now()): T[] {

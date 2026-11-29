@@ -83,24 +83,11 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
   const doneClock = clockHours(doneIntervals, week.start.getTime(), week.end.getTime());
   const doneNote = overlapNote(overlapHours(doneIntervals, week.start.getTime(), week.end.getTime()), formatHours);
 
-  // Plan time still ahead this week, counted like the Plan page: each day's plan is the bigger
-  // of the hours typed in the grid and the Plan calendar's blocks
+  // Plan time still ahead this week: the hours typed per day, counted like the Plan page
   const actual = hoursByDay(
     events.map((event) => ({ categoryId: event.category_id, startAt: event.start_at, endAt: event.end_at })),
-    week.days,
-    now
+    week.days
   ).total;
-  const blocks = hoursByDay(
-    calendar.blocks
-      .filter((block) => block.kind === "plan")
-      .map((block) => ({
-        categoryId: block.categoryId,
-        startAt: new Date(block.startMs).toISOString(),
-        endAt: new Date(block.endMs).toISOString(),
-      })),
-    week.days,
-    now
-  );
   const typed: Record<string, number> = {};
   for (const plan of dayPlansResult.data) {
     typed[`${plan.category_id}:${plan.plan_date}`] = Number(plan.planned_hours);
@@ -110,8 +97,6 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
     days: week.days,
     today: week.today,
     typed,
-    scheduled: blocks.total,
-    scheduledAhead: blocks.ahead,
     actual,
   });
   const aheadByCategory = sumByCategory(plannedAhead);
