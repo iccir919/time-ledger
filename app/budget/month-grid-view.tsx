@@ -1,24 +1,31 @@
 import Link from "next/link";
-import GoalMeter, { meterLabel } from "@/components/goal-meter";
+import { stripeOf } from "@/components/goal-meter";
+import HourLines, { linesFor } from "@/components/hour-lines";
+import { directionOf, type GoalDirection } from "@/lib/goals";
 import { formatHours } from "@/lib/hours";
+import { doneSoFar, hoursByDay } from "@/lib/plan-math";
 import { createClient } from "@/lib/supabase/server";
 import { loadTrackingStart } from "@/lib/tracking-start";
 import { getWeek, type MonthGrid, type Week } from "@/lib/week";
-import { loadWeekGoals, type WeekGoal } from "@/lib/week-goals";
 import { planHref } from "./plan-top-bar";
 
 type MonthGridViewProps = {
-  userId: string;
   timeZone: string;
   month: MonthGrid;
 };
 
 type WeekState = "untracked" | "past" | "current" | "future";
 
-// Plan → Month: each of the month's weeks with each category's done time against that week's
-// goal, as the same bar Week uses. Read-only: goals and hours are set in Week. A week belongs
-// to the month its Thursday is in, so every week shows in exactly one month.
-export default async function MonthGridView({ userId, timeZone, month }: MonthGridViewProps) {
+// One day's bar: done (solid), the part of it past a limit (striped), or plan still ahead (gray)
+type DayBar = { done: number; over: number; planned: number };
+
+const EPSILON = 0.005;
+const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
+
+// Plan → Month: each category as a row of daily bars for the whole month, grouped by week, with
+// each week's done against its goal underneath. Read-only: goals and hours are set in Week.
+// A week belongs to the month its Thursday is in, so every week shows in exactly one month.
+export default async function MonthGridView({ timeZone, month }: MonthGridViewProps) {
   const supabase = await createClient();
 
   // The month's weeks: the grid's rows of 7 days whose Thursday is in this month
@@ -28,27 +35,74 @@ export default async function MonthGridView({ userId, timeZone, month }: MonthGr
       weeks.push(getWeek(timeZone, month.days[index].date));
     }
   }
+  if (weeks.length === 0) {
+    return null;
+  }
+  const allDays = weeks.flatMap((week) => week.days);
+  const rangeStart = weeks[0].start;
+  const rangeEnd = weeks[weeks.length - 1].end;
 
-  const [groupsResult, trackingStart, ...weekGoals] = await Promise.all([
+  const [groupsResult, trackingStart, goalsResult, eventsResult, dayPlansResult] = await Promise.all([
     supabase
       .from("category_groups")
       .select("categories(id, name, color)")
       .order("sort_order")
       .order("sort_order", { referencedTable: "categories" }),
     loadTrackingStart(timeZone),
-    ...weeks.map((week) => loadWeekGoals(userId, timeZone, week)),
+    supabase
+      .from("weekly_budgets")
+      .select("category_id, week_start, goal, direction")
+      .in(
+        "week_start",
+        weeks.map((week) => week.weekStart)
+      ),
+    supabase
+      .from("events")
+      .select("category_id, start_at, end_at")
+      .lt("start_at", rangeEnd.toISOString())
+      .gt("end_at", rangeStart.toISOString()),
+    supabase
+      .from("daily_plans")
+      .select("category_id, plan_date, planned_hours")
+      .gte("plan_date", allDays[0].date)
+      .lte("plan_date", allDays[allDays.length - 1].date),
   ]);
-  if (groupsResult.error) {
-    throw new Error(groupsResult.error.message);
+  for (const result of [groupsResult, goalsResult, eventsResult, dayPlansResult]) {
+    if (result.error) {
+      throw new Error(result.error.message);
+    }
+  }
+
+  const today = month.today;
+  // Done hours per category per day (events that have started, in full), and typed plans
+  const actual = hoursByDay(
+    doneSoFar(eventsResult.data ?? []).map((event) => ({
+      categoryId: event.category_id,
+      startAt: event.start_at,
+      endAt: event.end_at,
+    })),
+    allDays
+  ).total;
+  const typed: Record<string, number> = {};
+  for (const plan of dayPlansResult.data ?? []) {
+    typed[`${plan.category_id}:${plan.plan_date}`] = Number(plan.planned_hours);
+  }
+  const goals = new Map<string, { goal: number; isLimit: boolean }>();
+  for (const row of goalsResult.data ?? []) {
+    const goal = Number(row.goal);
+    goals.set(`${row.category_id}:${row.week_start}`, {
+      goal,
+      isLimit: directionOf(goal, row.direction as GoalDirection) === "at_most",
+    });
   }
 
   // Weeks before tracking started weren't tracked (with nothing tracked yet, weeks show as usual)
   const weekStates: WeekState[] = weeks.map((week) =>
     trackingStart !== null && week.weekStart < trackingStart
       ? "untracked"
-      : week.days[6].date < month.today
+      : week.days[6].date < today
         ? "past"
-        : week.days[0].date > month.today
+        : week.days[0].date > today
           ? "future"
           : "current"
   );
@@ -60,48 +114,64 @@ export default async function MonthGridView({ userId, timeZone, month }: MonthGr
     href: planHref("week", week.weekStart),
   }));
 
-  // One week's bar: done, plan still ahead (this week and later), a finished week's shortfall
-  // as missed
-  const meterFor = (entry: WeekGoal | undefined, state: WeekState) => {
-    const target = entry?.goal ?? null;
-    const isLimit = entry?.direction === "at_most";
-    const done = entry?.done ?? 0;
-    const ahead = state === "current" || state === "future" ? (entry?.ahead ?? 0) : 0;
-    const missed = state === "past" && target !== null && !isLimit ? Math.max(0, target - done) : 0;
-    return { target, isLimit, done, ahead, missed, text: meterLabel(done, ahead, target, isLimit) };
-  };
-
-  // A row per category with a goal or done time in any of the month's tracked weeks
   const rows = (groupsResult.data ?? [])
     .flatMap((group) => group.categories)
     .map((category) => {
-      const cells = weeks.map((_, index) => meterFor(weekGoals[index][category.id], weekStates[index]));
-      const tracked = cells.filter((_, index) => weekStates[index] !== "untracked");
+      const cells = weeks.map((week, index) => {
+        const state = weekStates[index];
+        const goal = goals.get(`${category.id}:${week.weekStart}`) ?? null;
+        if (state === "untracked") {
+          return { state, goal, bars: [] as DayBar[], done: 0, planned: 0 };
+        }
+        let used = 0;
+        const bars: DayBar[] = week.days.map((day) => {
+          const key = `${category.id}:${day.date}`;
+          if (day.date > today) {
+            return { done: 0, over: 0, planned: typed[key] ?? 0 };
+          }
+          const done = actual[key] ?? 0;
+          const before = used;
+          used += done;
+          // For a limit, the part of a day past the week's limit
+          const over = goal?.isLimit ? Math.max(0, used - Math.max(goal.goal, before)) : 0;
+          return { done: done - over, over, planned: 0 };
+        });
+        return {
+          state,
+          goal,
+          bars,
+          done: bars.reduce((sum, bar) => sum + bar.done + bar.over, 0),
+          planned: bars.reduce((sum, bar) => sum + bar.planned, 0),
+        };
+      });
+
+      const tracked = cells.filter((cell) => cell.state !== "untracked");
+      // The row's scale: its tallest day, so its bars compare
+      const tallest = Math.max(0, ...tracked.flatMap((cell) => cell.bars.map((bar) => bar.done + bar.over + bar.planned)));
+      const planned = tracked.reduce((sum, cell) => sum + cell.planned, 0);
       const done = tracked.reduce((sum, cell) => sum + cell.done, 0);
+      // Time past each week's own limit, added up (with a 0h limit, all of it)
+      const over = tracked.reduce((sum, cell) => sum + cell.bars.reduce((total, bar) => total + bar.over, 0), 0);
 
       // Finished weeks with a goal, and how many hit it (a goal reached, a limit kept)
-      const judged = cells.filter((cell, index) => weekStates[index] === "past" && cell.target !== null);
-      const hit = judged.filter((cell) => (cell.isLimit ? cell.done <= cell.target! + 0.005 : cell.done >= cell.target! - 0.005));
-
-      // A month goal only when every tracked week's goal points the same way
-      const withGoals = tracked.filter((cell) => cell.target !== null);
-      const directions = new Set(withGoals.map((cell) => cell.isLimit));
-      const monthTarget =
-        withGoals.length > 0 && directions.size === 1
-          ? { target: withGoals.reduce((sum, cell) => sum + cell.target!, 0), isLimit: withGoals[0].isLimit }
-          : null;
-      const monthText = monthTarget
-        ? meterLabel(done, 0, monthTarget.target, monthTarget.isLimit)
-        : { total: formatHours(done), note: "" };
+      const judged = tracked.filter((cell) => cell.state === "past" && cell.goal);
+      const hit = judged.filter((cell) =>
+        cell.goal!.isLimit ? cell.done <= cell.goal!.goal + EPSILON : cell.done >= cell.goal!.goal - EPSILON
+      );
+      // The kind of target, when every tracked week with one is the same kind
+      const withGoals = tracked.filter((cell) => cell.goal);
+      const kinds = new Set(withGoals.map((cell) => cell.goal!.isLimit));
 
       return {
         category,
         cells,
+        tallest,
         done,
-        monthTarget,
-        monthText,
-        summary: judged.length > 0 ? `${hit.length} of ${judged.length} ${judged.length === 1 ? "week" : "weeks"} hit` : null,
-        show: withGoals.length > 0 || done > 0,
+        over,
+        planned,
+        kind: kinds.size === 1 ? (withGoals[0].goal!.isLimit ? "Limit (max)" : "Goal (min)") : "",
+        hits: judged.length > 0 ? `${hit.length} of ${judged.length} ${judged.length === 1 ? "week" : "weeks"} hit` : "",
+        show: withGoals.length > 0 || tracked.some((cell) => cell.done > 0 || cell.planned > 0),
       };
     })
     .filter((row) => row.show);
@@ -114,85 +184,156 @@ export default async function MonthGridView({ userId, timeZone, month }: MonthGr
     );
   }
 
-  const cellContent = (row: (typeof rows)[number], index: number, compact: boolean) => {
+  // A week's 7 daily bars, on the row's scale
+  const bars = (row: (typeof rows)[number], index: number, height: number) => {
     const cell = row.cells[index];
-    if (columns[index].state === "untracked") {
-      return <span className="text-xs text-stone-400">Not tracked</span>;
+    const scale = row.tallest || 1;
+    const px = (hours: number) => `${(hours / scale) * (height - 4)}px`;
+    return (
+      <div
+        className="grid grid-cols-7 items-end gap-[3px] border-b border-stone-200"
+        style={{ height }}
+        aria-hidden="true"
+      >
+        {Array.from({ length: 7 }, (_, day) => {
+          const bar = cell.bars[day];
+          return (
+            <div key={day} className="flex h-full flex-col justify-end">
+              {bar && bar.over > 0 && (
+                <div className="rounded-t-sm" style={{ height: px(bar.over), background: stripeOf(row.category.color) }} />
+              )}
+              {bar && bar.done > 0 && (
+                <div
+                  className={bar.over > 0 ? "" : "rounded-t-sm"}
+                  style={{ height: px(bar.done), backgroundColor: row.category.color }}
+                />
+              )}
+              {bar && bar.planned > 0 && <div className="rounded-t-sm bg-stone-300" style={{ height: px(bar.planned) }} />}
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
+  // Under a week's bars: one labelled line each (done, planned, the goal, anything past it),
+  // with swatches that match the bars
+  const weekText = (row: (typeof rows)[number], index: number, compact: boolean) => {
+    const cell = row.cells[index];
+    if (cell.state === "untracked") {
+      return <div className={`text-stone-400 ${compact ? "text-xs" : "mt-2 text-sm"}`}>Not tracked</div>;
     }
     return (
-      <div className={compact ? "grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-3" : ""}>
-        {/* With no goal there's nothing to measure against, so just the hours */}
-        {cell.target !== null ? (
-          <GoalMeter
-            height={compact ? 6 : 8}
-            headroom
-            color={row.category.color}
-            done={cell.done}
-            ahead={cell.ahead}
-            missed={cell.missed}
-            target={cell.target}
-            isLimit={cell.isLimit}
-          />
-        ) : (
-          <div className={compact ? "" : "h-2"} />
-        )}
-        <div className={`tabular-nums ${compact ? "text-right text-xs" : "mt-2 text-sm"}`}>
-          <div className="font-medium">{cell.text.total}</div>
-          <div className={`text-stone-500 ${compact ? "" : "h-4 text-xs"}`}>{cell.text.note}</div>
-        </div>
-      </div>
+      <HourLines
+        className={compact ? "" : "mt-2.5"}
+        color={row.category.color}
+        lines={linesFor({
+          done: cell.done,
+          planned: cell.planned,
+          target: cell.goal?.goal ?? null,
+          isLimit: cell.goal?.isLimit ?? false,
+        })}
+      />
     );
   };
 
   return (
     <div className="mt-6">
       {/* Tablets and up: one table */}
-      <div className="hidden overflow-x-auto rounded-xl border border-stone-200 bg-white md:block">
-        <table className="w-full min-w-[52rem] table-fixed border-collapse text-sm">
+      {/* Scrolls inside itself, so the header row can stay at the top while the rows scroll */}
+      <div className="hidden max-h-[calc(100dvh-8rem)] overflow-auto rounded-xl border border-stone-200 bg-white md:block">
+        <table className="w-full min-w-[60rem] table-fixed border-collapse text-sm">
           <colgroup>
-            <col className="w-44" />
+            <col className="w-40" />
             {columns.map((column) => (
               <col key={column.week.weekStart} />
             ))}
-            <col className="w-56" />
+            <col className="w-44" />
           </colgroup>
           <thead>
-            <tr className="border-b border-stone-200 text-left text-xs text-stone-500">
-              <th className="px-4 py-3 font-medium">Category</th>
+            <tr className="text-left text-xs text-stone-500">
+              <th className="sticky top-0 z-10 shadow-[inset_0_-1px_0_var(--color-stone-200)] bg-white px-4 py-3 align-top font-medium">Category</th>
               {columns.map((column) => (
                 <th
                   key={column.week.weekStart}
-                  className={`px-4 py-3 font-medium ${column.state === "current" ? "bg-sky-50 text-sky-800" : ""}`}
+                  className={`sticky top-0 z-10 shadow-[inset_0_-1px_0_var(--color-stone-200)] px-4 pb-2 pt-3 font-medium ${column.state === "current" ? "bg-sky-50 text-sky-800" : "bg-white"}`}
                 >
                   <Link href={column.href} className="hover:underline">
                     Week of {column.label}
                   </Link>
+                  {/* Each day's letter opens that day */}
+                  <div className="mt-1.5 grid grid-cols-7 gap-[3px] text-center text-[10px] font-normal text-stone-400">
+                    {column.week.days.map((day, index) => (
+                      <Link
+                        key={day.date}
+                        href={`/budget?view=day&date=${day.date}`}
+                        aria-label={`Open ${day.date}`}
+                        className="rounded hover:bg-stone-100 hover:text-stone-900"
+                      >
+                        {DAY_LETTERS[index]}
+                      </Link>
+                    ))}
+                  </div>
                 </th>
               ))}
-              <th className="bg-stone-50 px-4 py-3 font-medium">Month</th>
+              <th className="sticky top-0 z-10 shadow-[inset_0_-1px_0_var(--color-stone-200)] bg-stone-50 px-4 py-3 align-top font-medium">Month</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => (
               <tr key={row.category.id} className="border-b border-stone-100 last:border-b-0">
-                <td className="px-4 py-4 font-medium">
-                  <span className="flex items-center gap-2">
+                <td className="px-4 py-4 align-top">
+                  <span className="mt-5 flex items-center gap-2 font-medium">
                     <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.category.color }} />
                     <span className="truncate">{row.category.name}</span>
                   </span>
+                  {row.kind && <div className="ml-[1.125rem] mt-0.5 text-xs text-stone-500">{row.kind}</div>}
                 </td>
                 {columns.map((column, index) => (
                   <td
                     key={column.week.weekStart}
-                    className={`px-4 py-4 ${column.state === "current" ? "bg-sky-50/60" : ""}`}
+                    className={`px-4 py-4 align-top ${column.state === "current" ? "bg-sky-50/60" : ""}`}
                   >
-                    {cellContent(row, index, false)}
+                    {bars(row, index, 52)}
+                    {weekText(row, index, false)}
                   </td>
                 ))}
-                <td className="bg-stone-50 px-4 py-4">
-                  <div className="text-sm font-semibold tabular-nums">{row.monthText.total}</div>
-                  <div className="h-4 text-xs tabular-nums text-stone-500">{row.monthText.note}</div>
-                  <div className="mt-1 h-4 text-xs text-stone-500">{row.summary}</div>
+                <td className="bg-stone-50 px-4 py-4 align-top">
+                  {/* The month as one bar where the weeks' bars are, then done, planned and the
+                      estimate. No goal here: goals can change from week to week, so each week
+                      shows its own. */}
+                  <div className="flex h-[52px] flex-col justify-end">
+                    {/* Done within limits solid, past them striped, then planned */}
+                    <div className="flex h-2.5 overflow-hidden rounded-full bg-stone-100">
+                      <div
+                        style={{
+                          width: `${((row.done - row.over) / Math.max(row.done + row.planned, 1)) * 100}%`,
+                          backgroundColor: row.category.color,
+                        }}
+                      />
+                      <div
+                        style={{
+                          width: `${(row.over / Math.max(row.done + row.planned, 1)) * 100}%`,
+                          background: stripeOf(row.category.color),
+                        }}
+                      />
+                      <div
+                        className="bg-stone-300"
+                        style={{ width: `${(row.planned / Math.max(row.done + row.planned, 1)) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+                  <HourLines
+                    className="mt-2.5"
+                    color={row.category.color}
+                    lines={[
+                      ...linesFor({ done: row.done, planned: row.planned }),
+                      ...(row.over > 0.005
+                        ? [{ key: "over", label: "Over", hours: row.over, swatch: "stripe" as const }]
+                        : []),
+                    ]}
+                  />
+                  {row.hits && <div className="mt-1.5 text-xs text-stone-500">{row.hits}</div>}
                 </td>
               </tr>
             ))}
@@ -209,21 +350,40 @@ export default async function MonthGridView({ userId, timeZone, month }: MonthGr
                 <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.category.color }} />
                 <span className="truncate">{row.category.name}</span>
               </span>
-              <span className="shrink-0 text-sm font-semibold tabular-nums">{row.monthText.total}</span>
+              <span className="shrink-0 text-sm tabular-nums">
+                <span className="font-semibold">{formatHours(row.done)}</span>
+                {row.planned > 0 && <span className="text-stone-500"> · {formatHours(row.done + row.planned)} est.</span>}
+              </span>
             </div>
-            {row.summary && <p className="mt-1 text-xs text-stone-500">{row.summary}</p>}
+            {row.hits && <p className="mt-1 text-xs text-stone-500">{row.hits}</p>}
             <ul className="mt-3 space-y-3">
               {columns.map((column, index) => (
-                <li key={column.week.weekStart} className="grid grid-cols-[3.5rem_minmax(0,1fr)] items-center gap-2">
+                <li key={column.week.weekStart} className="grid grid-cols-[3.25rem_minmax(0,1fr)_8.5rem] items-end gap-3">
                   <Link href={column.href} className="text-xs text-stone-500 hover:underline">
                     {column.label}
                   </Link>
-                  {cellContent(row, index, true)}
+                  {bars(row, index, 32)}
+                  {weekText(row, index, true)}
                 </li>
               ))}
             </ul>
           </section>
         ))}
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
+        <span className="flex items-center gap-1.5">
+          <span className="h-3 w-2 rounded-sm bg-stone-500" />
+          Done each day
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-3 w-2 rounded-sm bg-stone-300" />
+          Planned
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-3 w-2 rounded-sm" style={{ background: stripeOf("#78716c") }} />
+          Past the week&apos;s limit
+        </span>
       </div>
     </div>
   );

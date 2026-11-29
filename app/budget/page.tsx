@@ -9,6 +9,8 @@ import DayView from "./day-view";
 import MonthGridView from "./month-grid-view";
 import PlanTopBar, { planHref, type PlanView } from "./plan-top-bar";
 import WeekView from "./week-view";
+import WeekCalendarView from "./week-calendar-view";
+import Switch from "@/components/switch";
 
 type BudgetPageProps = {
   searchParams: Promise<{
@@ -18,6 +20,8 @@ type BudgetPageProps = {
     date?: string;
     week?: string;
     month?: string;
+    // Week shows the plan by default, or the week as a calendar (?show=calendar)
+    show?: string;
     // Old links: ?view=grid was the week, ?view=calendar the day, ?range=month a month
     range?: string;
   }>;
@@ -77,10 +81,15 @@ export default async function BudgetPage({ searchParams }: BudgetPageProps) {
           <DayPage userId={user.id} timeZone={sync.timeZone} requested={params.date ?? params.week} />
         )}
         {sync?.status === "ok" && view === "week" && (
-          <WeekPage userId={user.id} timeZone={sync.timeZone} requested={params.week} />
+          <WeekPage
+            userId={user.id}
+            timeZone={sync.timeZone}
+            requested={params.week}
+            asCalendar={params.show === "calendar"}
+          />
         )}
         {sync?.status === "ok" && view === "month" && (
-          <MonthPage userId={user.id} timeZone={sync.timeZone} requested={params.month} />
+          <MonthPage timeZone={sync.timeZone} requested={params.month} />
         )}
       </main>
     </div>
@@ -135,9 +144,11 @@ function DayPage({ userId, timeZone, requested }: ViewPageProps) {
   );
 }
 
-// Week: the top bar for one week, then its goals and typed hours
-function WeekPage({ userId, timeZone, requested }: ViewPageProps) {
+// Week: the top bar for one week, then its goals and typed hours, or the week as a calendar
+function WeekPage({ userId, timeZone, requested, asCalendar }: ViewPageProps & { asCalendar: boolean }) {
   const week = getWeekInRange(timeZone, requested, WEEK_RANGE);
+  // Arrows, Today and Day / Month keep Plan or Calendar as it is
+  const weekHref = (date?: string) => `${planHref("week", date)}${asCalendar ? "&show=calendar" : ""}`;
 
   return (
     <>
@@ -150,20 +161,35 @@ function WeekPage({ userId, timeZone, requested }: ViewPageProps) {
           month: planHref("month", week.days[3].date.slice(0, 7)),
         }}
         title={formatWeekRange(week, timeZone)}
-        todayHref={planHref("week")}
+        todayHref={weekHref()}
         previous={{
-          href: week.canGoBack ? planHref("week", week.previousWeekStart) : null,
+          href: week.canGoBack ? weekHref(week.previousWeekStart) : null,
           label: "Previous week",
         }}
-        next={{ href: planHref("week", week.nextWeekStart), label: "Next week" }}
+        next={{ href: weekHref(week.nextWeekStart), label: "Next week" }}
+        extra={
+          <Switch
+            label="Show the week as"
+            size="sm"
+            value={asCalendar ? "calendar" : "plan"}
+            options={[
+              { key: "plan", label: "Plan", href: planHref("week", week.weekStart) },
+              { key: "calendar", label: "Calendar", href: `${planHref("week", week.weekStart)}&show=calendar` },
+            ]}
+          />
+        }
       />
-      <WeekView userId={userId} timeZone={timeZone} week={week} />
+      {asCalendar ? (
+        <WeekCalendarView userId={userId} timeZone={timeZone} week={week} />
+      ) : (
+        <WeekView userId={userId} timeZone={timeZone} week={week} />
+      )}
     </>
   );
 }
 
 // Month: the top bar for one month, then each of its weeks
-function MonthPage({ userId, timeZone, requested }: ViewPageProps) {
+function MonthPage({ timeZone, requested }: Omit<ViewPageProps, "userId">) {
   const month = getMonthGrid(timeZone, requested);
   const firstDay = `${month.monthKey}-01`;
 
@@ -187,7 +213,7 @@ function MonthPage({ userId, timeZone, requested }: ViewPageProps) {
           label: "Next month",
         }}
       />
-      <MonthGridView userId={userId} timeZone={timeZone} month={month} />
+      <MonthGridView timeZone={timeZone} month={month} />
     </>
   );
 }

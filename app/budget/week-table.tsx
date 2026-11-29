@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { Fragment, useState } from "react";
 import { directionOf, type GoalDirection } from "@/lib/goals";
-import GoalMeter, { faintOf, meterLabel, stripeOf } from "@/components/goal-meter";
+import GoalMeter from "@/components/goal-meter";
+import HourLines, { linesFor } from "@/components/hour-lines";
 import { formatHours } from "@/lib/hours";
 import { saveDayPlan, saveGoal } from "./actions";
 
@@ -39,9 +41,6 @@ type DayState = "past" | "today" | "future";
 function counted(state: DayState, plan: number, done: number) {
   return state === "past" ? done : state === "today" ? Math.max(plan, done) : plan;
 }
-
-// The colors used in the legend (the bars themselves use each category's color)
-const LEGEND_COLOR = "#78716c";
 
 // "" is no value (null), a number of hours is that number, anything else is invalid (undefined)
 function parseHours(text: string): number | null | undefined {
@@ -189,11 +188,14 @@ export default function WeekTable({
   const rows = categories.map((category) => {
     const goal = goals[category.id];
     const direction = directionFor(category.id);
+    // used: the running total by the end of each day, for a limit's bars
+    let used = 0;
     const cells = days.map((day) => {
       const state = stateOf(day.date);
       const plan = planOf(category.id, day.date);
       const done = doneOf(category.id, day.date);
-      return { day, state, plan, done, counts: counted(state, plan, done) };
+      used += done;
+      return { day, state, plan, done, used, counts: counted(state, plan, done) };
     });
     // The week: done so far, and plan still ahead (the rest of today's plan, then later days)
     const done = cells.reduce((sum, cell) => sum + cell.done, 0);
@@ -205,7 +207,9 @@ export default function WeekTable({
     // Once the week is over, a goal's shortfall shows as missed
     const missed = weekOver && goal && goal.direction === "at_least" ? Math.max(0, goal.goal - done) : 0;
     const hasHours = cells.some((cell) => cell.plan > 0 || cell.done > 0);
-    return { category, goal, direction, cells, done, ahead, missed, hasHours };
+    // The row's biggest day, so its day bars share one scale and their lengths compare
+    const dayScale = Math.max(0, ...cells.map((cell) => Math.max(cell.plan, cell.done)));
+    return { category, goal, direction, cells, done, ahead, missed, hasHours, dayScale };
   });
   type Row = (typeof rows)[number];
   type Cell = Row["cells"][number];
@@ -291,6 +295,37 @@ export default function WeekTable({
     if (cell.state === "past" && !weekTracked) {
       return <div className="text-xs text-stone-400">{compact ? "-" : "not tracked"}</div>;
     }
+    // A limit: that day's hours, and the limit being used up (a running total against the
+    // week's limit, its tick in every day, past it striped)
+    if (isLimit && row.goal) {
+      // A day with nothing: a dash and an empty bar, no running total
+      const quiet = cell.state === "future" || cell.done === 0;
+      const shown = quiet ? 0 : cell.used;
+      return (
+        <div className={`flex flex-col items-center gap-1.5 ${compact ? "w-full" : ""}`}>
+          <div
+            className={`flex h-9 ${width} items-center justify-center text-sm tabular-nums ${
+              cell.done > 0 ? "text-stone-900" : "text-stone-400"
+            }`}
+          >
+            {cell.state === "future" ? "" : cell.done > 0 ? formatHours(cell.done) : "-"}
+          </div>
+          <GoalMeter
+            className={width}
+            height={compact ? 5 : 6}
+            headroom
+            color={row.category.color}
+            done={shown}
+            target={quiet ? null : row.goal.goal}
+            isLimit
+            scaleTo={row.done}
+          />
+          <div className={`h-4 whitespace-nowrap tabular-nums text-stone-500 ${compact ? "text-[11px]" : "text-xs"}`}>
+            {quiet ? "" : compact ? plain(shown) : `${plain(shown)} of ${plain(row.goal.goal)}`}
+          </div>
+        </div>
+      );
+    }
     return (
       <div className={`flex flex-col items-center gap-1.5 ${compact ? "w-full" : ""}`}>
         {cell.state === "past" ? (
@@ -318,7 +353,7 @@ export default function WeekTable({
           target={cell.plan || null}
           isLimit={isLimit}
           missed={cell.state === "past" ? Math.max(0, cell.plan - cell.done) : 0}
-          tick="over"
+          scaleTo={row.dayScale}
         />
         <div className={`h-4 whitespace-nowrap tabular-nums text-stone-500 ${compact ? "text-[11px]" : "text-xs"}`}>
           {cell.state === "future" || (cell.done === 0 && cell.plan === 0)
@@ -331,29 +366,39 @@ export default function WeekTable({
     );
   };
 
-  // The week as one bar against the goal, and its numbers
+  // The week as one bar against the goal, then one labelled line each (done, planned, goal),
+  // with swatches that match the bar
   const weekCell = (row: Row) => {
     if (!weekTracked) {
       return <span className="text-xs text-stone-500">Not tracked</span>;
     }
     const target = row.goal?.goal ?? null;
     const isLimit = row.goal?.direction === "at_most";
-    const text = meterLabel(row.done, row.ahead, target, isLimit);
+    const color = row.category.color;
     return (
       <div>
         <GoalMeter
           height={10}
           headroom
-          color={row.category.color}
+          color={color}
           done={row.done}
           ahead={row.ahead}
           missed={row.missed}
           target={target}
           isLimit={isLimit}
         />
-        <div className="mt-2 text-sm font-medium tabular-nums">{text.total}</div>
-        {/* Always there, so rows keep their height */}
-        <div className="h-4 text-xs tabular-nums text-stone-500">{text.note}</div>
+        <HourLines
+          className="mt-2.5"
+          color={color}
+          lines={linesFor({
+            done: row.done,
+            planned: row.ahead,
+            missed: row.missed,
+            target,
+            isLimit,
+            showPlannedWhenZero: !weekOver,
+          })}
+        />
       </div>
     );
   };
@@ -362,36 +407,15 @@ export default function WeekTable({
     <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: category.color }} />
   );
 
-  const legend = (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-stone-500">
-      {[
-        { label: "Done", background: LEGEND_COLOR },
-        { label: "Planned", background: "#d6d3d1" },
-        { label: "Missed", background: faintOf(LEGEND_COLOR) },
-        { label: "Over a limit", background: stripeOf(LEGEND_COLOR) },
-      ].map((item) => (
-        <span key={item.label} className="flex items-center gap-1.5">
-          <span className="h-2 w-3.5 rounded-sm" style={{ background: item.background }} />
-          {item.label}
-        </span>
-      ))}
-      <span className="flex items-center gap-1.5">
-        <span className="h-3 w-0.5 rounded-full bg-stone-900" />
-        Goal or plan
-      </span>
-    </div>
-  );
-
   return (
     <div className="mt-6">
       {error && (
         <p className="mb-3 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</p>
       )}
 
-      <div className="mb-3">{legend}</div>
-
       {/* Tablets and up: one table */}
-      <div className="hidden overflow-x-auto rounded-xl border border-stone-200 bg-white md:block">
+      {/* Scrolls inside itself, so the header row can stay at the top while the rows scroll */}
+      <div className="hidden max-h-[calc(100dvh-8rem)] overflow-auto rounded-xl border border-stone-200 bg-white md:block">
         {/* Fixed column widths, so changing a goal or its min / max never moves anything */}
         <table className="w-full min-w-[68rem] table-fixed border-collapse text-sm">
           <colgroup>
@@ -403,19 +427,22 @@ export default function WeekTable({
             <col className="w-52" />
           </colgroup>
           <thead>
-            <tr className="border-b border-stone-200 text-left text-xs text-stone-500">
-              <th className="px-4 py-3 font-medium">Category</th>
-              <th className="px-3 py-3 font-medium">Goal</th>
+            <tr className="text-left text-xs text-stone-500">
+              <th className="sticky top-0 z-10 shadow-[inset_0_-1px_0_var(--color-stone-200)] bg-white px-4 py-3 font-medium">Category</th>
+              <th className="sticky top-0 z-10 shadow-[inset_0_-1px_0_var(--color-stone-200)] bg-white px-3 py-3 font-medium">Goal</th>
               {days.map((day) => (
                 <th
                   key={day.date}
-                  className={`px-1 py-3 text-center font-medium ${day.date === today ? "bg-sky-50 text-sky-800" : ""}`}
+                  className={`sticky top-0 z-10 shadow-[inset_0_-1px_0_var(--color-stone-200)] px-1 py-3 text-center font-medium ${day.date === today ? "bg-sky-50 text-sky-800" : "bg-white"}`}
                 >
-                  {day.weekday} {day.dayNumber}
-                  {day.date === today && <span className="block text-[11px] font-normal">Today</span>}
+                  {/* Each date opens that day, with its events */}
+                  <Link href={`/budget?view=day&date=${day.date}`} className="rounded px-1 hover:text-stone-900 hover:underline">
+                    {day.weekday} {day.dayNumber}
+                    {day.date === today && <span className="block text-[11px] font-normal">Today</span>}
+                  </Link>
                 </th>
               ))}
-              <th className="px-4 py-3 font-medium">Week</th>
+              <th className="sticky top-0 z-10 shadow-[inset_0_-1px_0_var(--color-stone-200)] bg-white px-4 py-3 font-medium">Week</th>
             </tr>
           </thead>
           <tbody>

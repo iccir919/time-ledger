@@ -19,6 +19,9 @@ type GoalMeterProps = {
   missed?: number;
   // Leave room after the target so its tick isn't at the very end (for wide bars)
   headroom?: boolean;
+  // Hours a full bar stands for, shared by the bars in one row so their lengths compare
+  // (otherwise each bar is scaled to itself)
+  scaleTo?: number;
   // When the tick shows: always, or only once done passes the target
   tick?: "always" | "over";
   height?: number;
@@ -39,6 +42,7 @@ export default function GoalMeter({
   isLimit = false,
   missed = 0,
   headroom = false,
+  scaleTo,
   tick = "always",
   height = 8,
   label,
@@ -47,7 +51,8 @@ export default function GoalMeter({
   const within = target === null ? done : Math.min(done, target);
   const past = target === null ? 0 : Math.max(0, done - target);
   const reach = Math.max(target ?? 0, within + past + missed + ahead);
-  const scale = reach === 0 ? 1 : headroom ? reach / 0.9 : reach;
+  const full = Math.max(reach, scaleTo ?? 0);
+  const scale = full === 0 ? 1 : headroom ? full / 0.9 : full;
   const share = (hours: number) => `${(hours / scale) * 100}%`;
   // A 0h limit still gets its tick, at the very start
   const hasTarget = target !== null && (target > 0 || isLimit);

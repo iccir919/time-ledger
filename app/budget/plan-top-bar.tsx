@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { buttonClasses } from "@/components/button";
 import Switch, { type SwitchOption } from "@/components/switch";
 
@@ -16,6 +17,8 @@ type PlanTopBarProps = {
   todayHref: string;
   previous: Arrow;
   next: Arrow;
+  // Shown at the right of the date row (Week's Plan | Calendar switch)
+  extra?: ReactNode;
 };
 
 const squareButton =
@@ -35,7 +38,7 @@ export function planHref(view: PlanView, date?: string) {
 
 // The bar above every Plan view: the title with Day | Week | Month, then Today, ‹ › and
 // the day, week or month shown.
-export default function PlanTopBar({ view, viewHrefs, title, todayHref, previous, next }: PlanTopBarProps) {
+export default function PlanTopBar({ view, viewHrefs, title, todayHref, previous, next, extra }: PlanTopBarProps) {
   const viewOptions: SwitchOption<PlanView>[] = [
     { key: "day", label: "Day", href: viewHrefs.day },
     { key: "week", label: "Week", href: viewHrefs.week },
@@ -53,7 +56,8 @@ export default function PlanTopBar({ view, viewHrefs, title, todayHref, previous
       </div>
 
       {/* Today, the arrows, and the day, week or month shown */}
-      <nav aria-label={navLabel} className="mt-4 flex min-w-0 items-center gap-1">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+      <nav aria-label={navLabel} className="flex min-w-0 items-center gap-1">
         <Link href={todayHref} className={`mr-1 sm:mr-2 ${buttonClasses("secondary", "sm")}`}>
           Today
         </Link>
@@ -72,6 +76,8 @@ export default function PlanTopBar({ view, viewHrefs, title, todayHref, previous
 
         <span className="ml-1 truncate text-base font-medium sm:ml-2 sm:text-lg">{title}</span>
       </nav>
+      {extra}
+      </div>
     </>
   );
 }

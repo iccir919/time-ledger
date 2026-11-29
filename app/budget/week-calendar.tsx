@@ -81,6 +81,9 @@ type WeekCalendarProps = {
   headerHref?: string;
   // Shown above the calendar, in its column (the Plan page's "Needs a time this week")
   above?: ReactNode;
+  // Something to show under each day's name in the header, keyed by date (Week's calendar puts
+  // the day's hours there)
+  dayExtras?: Record<string, ReactNode>;
 };
 
 // Place one day's blocks: cut them to the day, then put overlapping blocks side by side
@@ -220,6 +223,7 @@ export default function WeekCalendar({
   scrollHeight,
   headerHref,
   above,
+  dayExtras,
 }: WeekCalendarProps) {
   // Adding works when there's somewhere to write: the Plan calendar, the Log calendar, or both
   const canAdd = canAddBlocks || canLog;
@@ -355,6 +359,7 @@ export default function WeekCalendar({
                     {day.weekday} {day.dayNumber}
                   </>
                 )}
+                {dayExtras?.[day.date]}
               </div>
             ))}
           </div>
