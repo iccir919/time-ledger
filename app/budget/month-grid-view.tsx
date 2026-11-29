@@ -153,11 +153,6 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
       // Time past each week's own limit, added up (with a 0h limit, all of it)
       const over = tracked.reduce((sum, cell) => sum + cell.bars.reduce((total, bar) => total + bar.over, 0), 0);
 
-      // Finished weeks with a goal, and how many hit it (a goal reached, a limit kept)
-      const judged = tracked.filter((cell) => cell.state === "past" && cell.goal);
-      const hit = judged.filter((cell) =>
-        cell.goal!.isLimit ? cell.done <= cell.goal!.goal + EPSILON : cell.done >= cell.goal!.goal - EPSILON
-      );
       // The kind of target, when every tracked week with one is the same kind
       const withGoals = tracked.filter((cell) => cell.goal);
       const kinds = new Set(withGoals.map((cell) => cell.goal!.isLimit));
@@ -170,7 +165,6 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
         over,
         planned,
         kind: kinds.size === 1 ? (withGoals[0].goal!.isLimit ? "Limit (max)" : "Goal (min)") : "",
-        hits: judged.length > 0 ? `${hit.length} of ${judged.length} ${judged.length === 1 ? "week" : "weeks"} hit` : "",
         show: withGoals.length > 0 || tracked.some((cell) => cell.done > 0 || cell.planned > 0),
       };
     })
@@ -333,7 +327,6 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
                         : []),
                     ]}
                   />
-                  {row.hits && <div className="mt-1.5 text-xs text-stone-500">{row.hits}</div>}
                 </td>
               </tr>
             ))}
@@ -359,9 +352,9 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
                   {row.planned > 0 && <> · {formatHours(row.done + row.planned)} est.</>}
                 </span>
               </div>
-              {(row.kind || row.hits || row.over > 0) && (
+              {(row.kind || row.over > 0) && (
                 <p className="mt-0.5 text-xs text-stone-500">
-                  {[row.kind, row.hits, row.over > 0.005 ? `${formatHours(row.over)} over this month` : ""]
+                  {[row.kind, row.over > 0.005 ? `${formatHours(row.over)} over this month` : ""]
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
