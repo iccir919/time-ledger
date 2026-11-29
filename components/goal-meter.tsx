@@ -1,8 +1,10 @@
+import type { CSSProperties } from "react";
+
 // The app's one bar for time against a target, used by Week, Day, Month and the dashboard so
 // they all read the same way:
 // - solid: done, up to the target
 // - past the target: solid for a goal (extra is good), striped for a limit (over is not)
-// - faint: planned time on a past day or week that didn't happen (missed)
+// - hollow (an outline in the category color): planned time that didn't happen (missed)
 // - gray: time still planned
 // - a black tick at the target
 // Colors come from the category, so the bar always matches its swatch.
@@ -29,8 +31,12 @@ type GoalMeterProps = {
   className?: string;
 };
 
-// A faint and a striped version of a category color
-export const faintOf = (color: string) => `color-mix(in srgb, ${color} 28%, transparent)`;
+// Missed time: an outline in the category color, so it can't be mistaken for gray planned time
+export const missedStyle = (color: string): CSSProperties => ({
+  background: "transparent",
+  boxShadow: `inset 0 0 0 1.5px ${color}`,
+});
+// Time past a limit: stripes of the category color
 export const stripeOf = (color: string) =>
   `repeating-linear-gradient(135deg, ${color} 0 3px, color-mix(in srgb, ${color} 35%, transparent) 3px 6px)`;
 
@@ -63,7 +69,7 @@ export default function GoalMeter({
       <div className="flex overflow-hidden rounded-full bg-stone-100" style={{ height }}>
         <div style={{ width: share(within), backgroundColor: color }} />
         <div style={{ width: share(past), background: isLimit ? stripeOf(color) : color }} />
-        <div style={{ width: share(missed), background: faintOf(color) }} />
+        <div style={{ width: share(missed), ...missedStyle(color) }} />
         <div className="bg-stone-300" style={{ width: share(ahead) }} />
       </div>
       {showTick && (

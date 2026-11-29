@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Fragment, useState } from "react";
 import { directionOf, type GoalDirection } from "@/lib/goals";
-import GoalMeter, { faintOf, stripeOf } from "@/components/goal-meter";
+import GoalMeter, { missedStyle, stripeOf } from "@/components/goal-meter";
 import HourLines, { linesFor } from "@/components/hour-lines";
 import { formatHours } from "@/lib/hours";
 import { saveDayPlan, saveGoal } from "./actions";
@@ -126,9 +126,8 @@ export default function WeekTable({
   // The min / max switch for categories without a goal yet
   const [pendingDirections, setPendingDirections] = useState<Record<string, GoalDirection>>({});
   const [error, setError] = useState<string | null>(null);
-  // Phones: the day picked in each card, and which card's goal is being edited
+  // Phones: the day picked in each card
   const [pickedDays, setPickedDays] = useState<Record<string, string>>({});
-  const [goalOpen, setGoalOpen] = useState<string | null>(null);
 
   const weekOver = days[days.length - 1].date < today;
   const stateOf = (date: string): DayState => (date < today ? "past" : date === today ? "today" : "future");
@@ -432,14 +431,14 @@ export default function WeekTable({
     const bars = row.cells.map((cell) => {
       const untracked = cell.state === "past" && !weekTracked;
       if (untracked) {
-        return { cell, done: 0, over: 0, missed: 0, planned: 0, mark: null as number | null };
+        return { cell, done: 0, over: 0, missed: 0, planned: 0 };
       }
       if (isLimit && row.goal) {
         // A limit: the part of each day past the week's limit, striped
         const before = used;
         used += cell.done;
         const over = Math.max(0, used - Math.max(row.goal.goal, before));
-        return { cell, done: cell.done - over, over, missed: 0, planned: 0, mark: null };
+        return { cell, done: cell.done - over, over, missed: 0, planned: 0 };
       }
       return {
         cell,
@@ -448,7 +447,6 @@ export default function WeekTable({
         missed: cell.state === "past" ? Math.max(0, cell.plan - cell.done) : 0,
         planned:
           cell.state === "future" ? cell.plan : cell.state === "today" ? Math.max(0, cell.plan - cell.done) : 0,
-        mark: cell.plan > 0 ? cell.plan : null,
       };
     });
     const editable = !isLimit && picked.state !== "past";
@@ -463,34 +461,45 @@ export default function WeekTable({
               ? `${formatHours(picked.done)} done of ${formatHours(picked.plan)} planned`
               : `${formatHours(picked.done)} done`
             : picked.state === "today"
-              ? `Planned · ${formatHours(picked.done)} done so far`
-              : "Planned";
+              ? `${formatHours(picked.done)} done so far`
+              : "";
 
     return (
       <section className="space-y-3.5 rounded-2xl border border-stone-200 bg-white p-3.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="flex min-w-0 items-center gap-2 text-base font-semibold">
-            {swatch(row.category)}
-            <span className="truncate">{row.category.name}</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => setGoalOpen((open) => (open === row.category.id ? null : row.category.id))}
-            aria-expanded={goalOpen === row.category.id}
-            className="shrink-0 rounded-full border border-stone-200 px-3 py-1.5 text-xs font-medium text-stone-600"
-          >
-            {row.goal ? `${row.direction === "at_most" ? "max" : "min"} ${formatHours(row.goal.goal)}` : "Set goal"}
-          </button>
+        <div className="flex items-center gap-2 text-base font-semibold">
+          {swatch(row.category)}
+          <span className="truncate">{row.category.name}</span>
         </div>
-        {goalOpen === row.category.id && (
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-stone-50 px-3 py-2">
+
+        {/* The week's goal, at the top and labelled so it reads as the goal */}
+        <div className="rounded-xl bg-stone-50 px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-sm font-medium">Weekly goal</span>
             {goalControls(row, true)}
-            <span className="text-xs text-stone-500">{lastWeekText(row.category.id)}</span>
           </div>
+          <p className="mt-1 text-xs text-stone-500">{lastWeekText(row.category.id)}</p>
+        </div>
+
+        {/* The key, above the chart: what its parts add up to for the week */}
+        {weekTracked ? (
+          <HourLines
+            columns={2}
+            color={color}
+            lines={linesFor({
+              done: row.done,
+              planned: row.ahead,
+              missed: row.missed,
+              target: row.goal?.goal ?? null,
+              isLimit,
+              showPlannedWhenZero: !weekOver,
+            })}
+          />
+        ) : (
+          <p className="text-xs text-stone-500">Not tracked</p>
         )}
 
-        {/* The daily chart: done solid, a past day's missed part faint, planned gray, over a
-            limit striped, a line at each day's plan */}
+        {/* The daily chart: done solid, a past day's missed part outlined, planned gray, over a
+            limit striped */}
         <div
           className="grid grid-cols-7 items-end gap-1.5 border-b border-stone-200 pb-0.5"
           style={{ height: CHART }}
@@ -499,7 +508,7 @@ export default function WeekTable({
           {bars.map((bar) => (
             <div key={bar.cell.day.date} className="relative flex h-full flex-col justify-end">
               {bar.missed > 0 && (
-                <div className="rounded-t" style={{ height: px(bar.missed), background: faintOf(color) }} />
+                <div className="rounded-t" style={{ height: px(bar.missed), ...missedStyle(color) }} />
               )}
               {bar.over > 0 && <div className="rounded-t" style={{ height: px(bar.over), background: stripeOf(color) }} />}
               {bar.done > 0 && (
@@ -509,12 +518,6 @@ export default function WeekTable({
                 />
               )}
               {bar.planned > 0 && <div className="rounded-t bg-stone-300" style={{ height: px(bar.planned) }} />}
-              {bar.mark !== null && (
-                <div
-                  className="absolute -inset-x-0.5 h-0.5 rounded-full bg-stone-900"
-                  style={{ bottom: `calc(${px(bar.mark)} + 2px)` }}
-                />
-              )}
             </div>
           ))}
         </div>
@@ -541,14 +544,17 @@ export default function WeekTable({
           })}
         </div>
 
+
         {/* The picked day: its plan to change (today and later), or what happened */}
         <div className="flex min-h-14 items-center justify-between gap-3 rounded-xl bg-stone-50 px-3 py-2">
           <div className="min-w-0 text-sm">
             <div className="font-medium">{pickedLabel}</div>
-            <div className="text-xs text-stone-500">{pickedNote}</div>
+            {pickedNote && <div className="text-xs text-stone-500">{pickedNote}</div>}
           </div>
           {editable && (
             <div className="flex shrink-0 items-center gap-1.5">
+              {/* The label sits with the number it names */}
+              <span className="mr-1 text-xs text-stone-500">Planned</span>
               <button
                 type="button"
                 onClick={() => stepPlan(row, picked.day.date, -0.25)}
@@ -577,22 +583,6 @@ export default function WeekTable({
           )}
         </div>
 
-        {weekTracked ? (
-          <HourLines
-            columns={2}
-            color={color}
-            lines={linesFor({
-              done: row.done,
-              planned: row.ahead,
-              missed: row.missed,
-              target: row.goal?.goal ?? null,
-              isLimit,
-              showPlannedWhenZero: !weekOver,
-            })}
-          />
-        ) : (
-          <p className="text-xs text-stone-500">Not tracked</p>
-        )}
       </section>
     );
   };

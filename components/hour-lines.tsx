@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { faintOf, stripeOf } from "@/components/goal-meter";
+import { missedStyle, stripeOf } from "@/components/goal-meter";
 import { formatHours } from "@/lib/hours";
 
 // The labelled lines under a bar: one line each for done, planned, the estimate (done plus
@@ -79,14 +79,15 @@ export default function HourLines({
     if (kind === "tick") {
       return <span className="mx-auto block h-3 w-0.5 rounded-full bg-stone-900" />;
     }
+    if (kind === "faint") {
+      return <span className="block h-2 w-3 rounded-sm" style={missedStyle(color)} />;
+    }
     const background =
       kind === "solid"
         ? color
         : kind === "estimate"
           ? `linear-gradient(90deg, ${color} 50%, #d6d3d1 50%)`
-        : kind === "faint"
-          ? faintOf(color)
-          : kind === "stripe"
+        : kind === "stripe"
             ? stripeOf(color)
             : kind === "planned"
               ? "#d6d3d1"

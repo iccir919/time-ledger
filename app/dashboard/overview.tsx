@@ -1,5 +1,5 @@
 import Link from "next/link";
-import GoalMeter, { faintOf, meterLabel, stripeOf } from "@/components/goal-meter";
+import GoalMeter, { meterLabel, missedStyle, stripeOf } from "@/components/goal-meter";
 import { loadCalendarData } from "@/lib/calendar-data";
 import { clockHours } from "@/lib/clock-time";
 import { directionOf, type GoalDirection } from "@/lib/goals";
@@ -153,13 +153,13 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
   const legend = (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-stone-500">
       {[
-        { label: "Done", background: LEGEND_COLOR },
-        { label: "Planned", background: "#d6d3d1" },
-        { label: "Missed", background: faintOf(LEGEND_COLOR) },
-        { label: "Over a limit", background: stripeOf(LEGEND_COLOR) },
+        { label: "Done", style: { background: LEGEND_COLOR } },
+        { label: "Planned", style: { background: "#d6d3d1" } },
+        { label: "Missed", style: missedStyle(LEGEND_COLOR) },
+        { label: "Over a limit", style: { background: stripeOf(LEGEND_COLOR) } },
       ].map((item) => (
         <span key={item.label} className="flex items-center gap-1.5">
-          <span className="h-2 w-3.5 rounded-sm" style={{ background: item.background }} />
+          <span className="h-2 w-3.5 rounded-sm" style={item.style} />
           {item.label}
         </span>
       ))}
