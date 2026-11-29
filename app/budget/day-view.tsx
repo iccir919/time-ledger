@@ -3,6 +3,7 @@ import { loadCalendarData } from "@/lib/calendar-data";
 import { directionOf, type GoalDirection } from "@/lib/goals";
 import { PLAN_CALENDAR_NAME } from "@/lib/plan-calendar";
 import { formatHours } from "@/lib/hours";
+import { doneUntil } from "@/lib/plan-math";
 import { createClient } from "@/lib/supabase/server";
 import type { Week } from "@/lib/week";
 import DayPlan, { type DayPlanRow } from "./day-plan";
@@ -47,25 +48,25 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
   const state = day.date < week.today ? "past" : day.date === week.today ? "today" : "future";
   const now = Date.now();
 
-  // Done so far (tracked events that have started, in full) and scheduled still ahead (plan
-  // blocks that haven't started), per category, inside this day. Whole events only, so the
-  // numbers match the calendar's 15-minute steps.
+  // Done so far (the passed part of tracked events, in 15-minute steps) and scheduled still
+  // ahead (plan blocks that haven't started), per category, inside this day
   const done: Record<string, number> = {};
   const scheduled: Record<string, number> = {};
   // Done time this day without a category yet, for the inbox nudge
   let uncategorizedHours = 0;
   for (const block of data.blocks) {
     if (!block.categoryId) {
-      if (block.kind === "tracked" && block.startMs < now) {
-        uncategorizedHours += hoursInside(block.startMs, block.endMs, day.startMs, day.endMs);
+      if (block.kind === "tracked") {
+        uncategorizedHours += hoursInside(block.startMs, doneUntil(block.startMs, block.endMs, now), day.startMs, day.endMs);
       }
       continue;
     }
-    const hours = hoursInside(block.startMs, block.endMs, day.startMs, day.endMs);
-    if (block.kind === "tracked" && block.startMs < now) {
+    if (block.kind === "tracked") {
+      const hours = hoursInside(block.startMs, doneUntil(block.startMs, block.endMs, now), day.startMs, day.endMs);
       done[block.categoryId] = (done[block.categoryId] ?? 0) + hours;
     } else if (block.kind === "plan" && block.startMs >= now) {
-      scheduled[block.categoryId] = (scheduled[block.categoryId] ?? 0) + hours;
+      scheduled[block.categoryId] =
+        (scheduled[block.categoryId] ?? 0) + hoursInside(block.startMs, block.endMs, day.startMs, day.endMs);
     }
   }
 

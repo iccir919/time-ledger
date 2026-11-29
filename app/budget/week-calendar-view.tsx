@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { loadCalendarData } from "@/lib/calendar-data";
 import { formatHours } from "@/lib/hours";
+import { doneUntil } from "@/lib/plan-math";
 import type { Week } from "@/lib/week";
 import WeekCalendar from "./week-calendar";
 
@@ -30,14 +31,15 @@ export default async function WeekCalendarView({ userId, timeZone, week }: WeekC
   const now = Date.now();
 
   // Done hours per day, split by color (each category's color, gray for uncategorized).
-  // Events that have started count in full, like everywhere else.
+  // Only the passed part of an event counts, in 15-minute steps, like everywhere else.
   const perDay = data.days.map((day) => {
     const byColor = new Map<string, number>();
     for (const block of data.blocks) {
-      if (block.kind !== "tracked" || block.startMs >= now) {
+      if (block.kind !== "tracked") {
         continue;
       }
-      const hours = Math.max(0, Math.min(block.endMs, day.endMs) - Math.max(block.startMs, day.startMs)) / HOUR;
+      const endMs = doneUntil(block.startMs, block.endMs, now);
+      const hours = Math.max(0, Math.min(endMs, day.endMs) - Math.max(block.startMs, day.startMs)) / HOUR;
       if (hours > 0) {
         byColor.set(block.color, (byColor.get(block.color) ?? 0) + hours);
       }

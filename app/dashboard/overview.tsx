@@ -4,7 +4,7 @@ import { loadCalendarData } from "@/lib/calendar-data";
 import { clockHours } from "@/lib/clock-time";
 import { directionOf, type GoalDirection } from "@/lib/goals";
 import { formatHours } from "@/lib/hours";
-import { combinePlans, doneSoFar, hoursByDay, sumByCategory } from "@/lib/plan-math";
+import { combinePlans, doneSoFar, doneUntil, hoursByDay, sumByCategory } from "@/lib/plan-math";
 import { createClient } from "@/lib/supabase/server";
 import type { Week } from "@/lib/week";
 
@@ -126,7 +126,9 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
       limit: limitById.get(category.id) ?? null,
     }));
   const doneToday = clockHours(
-    calendar.blocks.filter((block) => block.kind === "tracked" && block.startMs < now),
+    calendar.blocks
+      .filter((block) => block.kind === "tracked")
+      .map((block) => ({ startMs: block.startMs, endMs: doneUntil(block.startMs, block.endMs, now) })),
     todayDay.startMs,
     todayDay.endMs
   );

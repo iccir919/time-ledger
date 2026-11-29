@@ -82,11 +82,31 @@ export function sumByCategory(values: Record<string, number>) {
   return sums;
 }
 
-// Done time is what has started: events that haven't started yet are left out, and one going
-// on now counts in full. Cutting it at the current minute gave odd numbers (4.38h) that matched
-// nothing on the calendar, where everything is in whole steps.
+const QUARTER_MS = 15 * 60 * 1000;
+
+// Where an event's done part ends: events that haven't started have none, finished ones count
+// in full, and one going on now counts only the whole 15-minute steps that have passed. So the
+// rest of it still reads as planned, and the numbers stay in the calendar's 15-minute steps.
+export function doneUntil(startMs: number, endMs: number, now = Date.now()) {
+  if (startMs >= now) {
+    return startMs;
+  }
+  if (endMs <= now) {
+    return endMs;
+  }
+  return startMs + Math.floor((now - startMs) / QUARTER_MS) * QUARTER_MS;
+}
+
+// Done time so far: each event cut to its done part (see doneUntil), dropping any with none.
 // Works on any rows with start_at and end_at.
 export function doneSoFar<T extends { start_at: string; end_at: string }>(events: T[], now = Date.now()): T[] {
-  const nowIso = new Date(now).toISOString();
-  return events.filter((event) => event.start_at < nowIso);
+  const done: T[] = [];
+  for (const event of events) {
+    const startMs = new Date(event.start_at).getTime();
+    const untilMs = doneUntil(startMs, new Date(event.end_at).getTime(), now);
+    if (untilMs > startMs) {
+      done.push({ ...event, end_at: new Date(untilMs).toISOString() });
+    }
+  }
+  return done;
 }
