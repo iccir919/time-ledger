@@ -138,6 +138,14 @@ export default function WeekTable({
   // Saved right away on screen, then on the server; put back if the save fails
   const [plans, setPlans] = useState(typed);
   const [goals, setGoals] = useState(initialGoals);
+  // When the server sends new goals or plans (after "Copy last week's goals", or any save),
+  // take them in. Without this the table kept what it had on first load until a refresh.
+  const [fromServer, setFromServer] = useState({ typed, initialGoals });
+  if (fromServer.typed !== typed || fromServer.initialGoals !== initialGoals) {
+    setFromServer({ typed, initialGoals });
+    setPlans(typed);
+    setGoals(initialGoals);
+  }
   // The min / max switch for categories without a goal yet
   const [pendingDirections, setPendingDirections] = useState<Record<string, GoalDirection>>({});
   const [error, setError] = useState<string | null>(null);
