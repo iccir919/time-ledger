@@ -70,6 +70,7 @@ export default function MonthGrid({
   // The week in the card on top: this week, or the month's first
   const [pickedStart, setPickedStart] = useState(() => (weeks.find((week) => week.isCurrent) ?? weeks[0]).weekStart);
   const picked = weeks.find((week) => week.weekStart === pickedStart) ?? weeks[0];
+  const currentWeek = weeks.find((week) => week.isCurrent);
 
   const columns = `minmax(7rem,10rem) repeat(${weeks.length},minmax(6.5rem,1fr))`;
 
@@ -207,7 +208,18 @@ export default function MonthGrid({
         timeZone={timeZone}
         today={today}
         miniMonth={{ initialMonth: monthKey, selected: days.filter((day) => day.date.startsWith(monthKey)).map((day) => day.date) }}
-        goals={sidebarGoals}
+        // The sidebar's goals follow the week picked, so they always match the card
+        goals={
+          picked.isCurrent
+            ? sidebarGoals
+            : {
+                goals: picked.goals,
+                weekStart: picked.weekStart,
+                weekStillOpen: !picked.isPast,
+                label: `Week of ${weekRange(picked.weekStart)}`,
+                onBackToThisWeek: currentWeek ? () => setPickedStart(currentWeek.weekStart) : undefined,
+              }
+        }
         showLegend={false}
       />
 

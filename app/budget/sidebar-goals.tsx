@@ -16,6 +16,9 @@ type SidebarGoalsProps = {
   weekStart: string;
   // The week isn't over yet, so "unplanned" means something
   weekStillOpen: boolean;
+  // Which week, when it isn't this one, and a way back to this week
+  label?: string;
+  onBackToThisWeek?: () => void;
   hidden: Set<string>;
   onToggle: (id: string) => void;
 };
@@ -31,7 +34,16 @@ function hoursOrNull(text: string) {
 
 // The Plan page's goals, in the sidebar: every category with its checkbox (show or hide it),
 // its goal and progress. Clicking the goal opens a small editor right there.
-export default function SidebarGoals({ groups, goals, weekStart, weekStillOpen, hidden, onToggle }: SidebarGoalsProps) {
+export default function SidebarGoals({
+  groups,
+  goals,
+  weekStart,
+  weekStillOpen,
+  hidden,
+  onToggle,
+  label,
+  onBackToThisWeek,
+}: SidebarGoalsProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [direction, setDirection] = useState<GoalDirection>("at_least");
@@ -92,6 +104,21 @@ export default function SidebarGoals({ groups, goals, weekStart, weekStillOpen, 
           </p>
         )}
       </div>
+
+      {/* Another week picked (Month view): say which, so these goals aren't mistaken for this week's */}
+      {label && (
+        <p className="-mt-1 text-xs text-stone-500">
+          {label}
+          {onBackToThisWeek && (
+            <>
+              {" · "}
+              <button type="button" onClick={onBackToThisWeek} className="font-medium text-accent hover:underline">
+                This week
+              </button>
+            </>
+          )}
+        </p>
+      )}
 
       {groups.map((group) => (
         <div key={group.id}>

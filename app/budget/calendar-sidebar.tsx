@@ -21,6 +21,9 @@ export type SidebarGoalsData = {
   goals: WeekGoals;
   weekStart: string;
   weekStillOpen: boolean;
+  // Which week, when it isn't this one ("Week of Nov 16 to 22"), and a way back to this week
+  label?: string;
+  onBackToThisWeek?: () => void;
 };
 
 type CalendarSidebarProps = {
@@ -85,6 +88,8 @@ export default function CalendarSidebar({
       weekStillOpen={goals.weekStillOpen}
       hidden={hidden}
       onToggle={onToggle}
+      label={goals.label}
+      onBackToThisWeek={goals.onBackToThisWeek}
     />
   );
 
