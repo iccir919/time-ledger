@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { loadCalendarData } from "@/lib/calendar-data";
+import { directionOf, type GoalDirection } from "@/lib/goals";
 import { PLAN_CALENDAR_NAME } from "@/lib/plan-calendar";
+import { createClient } from "@/lib/supabase/server";
 import type { Week } from "@/lib/week";
+import DayPlan, { type DayPlanRow } from "./day-plan";
+import { planHref } from "./plan-top-bar";
 import SetupCalendarsCard from "./setup-calendars-card";
 import WeekCalendar from "./week-calendar";
 
@@ -14,11 +18,72 @@ type DayViewProps = {
   date: string;
 };
 
-// Plan → Day: one day's timeline, with tracked events and the Plan calendar's blocks.
-// Today's plan (typed hours, done, scheduled) goes above it in a later step.
+const HOUR = 3_600_000;
+
+// Hours of [startMs, endMs) that fall inside [fromMs, toMs)
+function hoursInside(startMs: number, endMs: number, fromMs: number, toMs: number) {
+  return Math.max(0, Math.min(endMs, toMs) - Math.max(startMs, fromMs)) / HOUR;
+}
+
+// Plan → Day: the day's plan per category (typed hours, done, scheduled), then its timeline
+// with tracked events and the Plan calendar's blocks.
 export default async function DayView({ userId, timeZone, week, date }: DayViewProps) {
-  const data = await loadCalendarData(userId, timeZone, week);
+  const supabase = await createClient();
+  const [data, dayPlansResult, goalsResult] = await Promise.all([
+    loadCalendarData(userId, timeZone, week),
+    supabase.from("daily_plans").select("category_id, planned_hours").eq("plan_date", date),
+    // The week's goals, to tell limits from goals
+    supabase.from("weekly_budgets").select("category_id, goal, direction").eq("week_start", week.weekStart),
+  ]);
+  if (dayPlansResult.error) {
+    throw new Error(dayPlansResult.error.message);
+  }
+  if (goalsResult.error) {
+    throw new Error(goalsResult.error.message);
+  }
+
   const day = data.days.find((candidate) => candidate.date === date) ?? data.days[0];
+  const state = day.date < week.today ? "past" : day.date === week.today ? "today" : "future";
+  const now = Date.now();
+
+  // Done so far (tracked events up to now) and scheduled still ahead (plan blocks after now),
+  // per category, inside this day
+  const done: Record<string, number> = {};
+  const scheduled: Record<string, number> = {};
+  for (const block of data.blocks) {
+    if (!block.categoryId) {
+      continue;
+    }
+    if (block.kind === "tracked") {
+      const hours = hoursInside(block.startMs, block.endMs, day.startMs, Math.min(day.endMs, now));
+      done[block.categoryId] = (done[block.categoryId] ?? 0) + hours;
+    } else {
+      const hours = hoursInside(block.startMs, block.endMs, Math.max(day.startMs, now), day.endMs);
+      scheduled[block.categoryId] = (scheduled[block.categoryId] ?? 0) + hours;
+    }
+  }
+
+  const directions: Record<string, GoalDirection> = {};
+  for (const row of goalsResult.data) {
+    directions[row.category_id] = directionOf(Number(row.goal), row.direction as GoalDirection);
+  }
+
+  // A row per category with hours typed for this day, in the usual category order
+  const planned = new Map(dayPlansResult.data.map((row) => [row.category_id, Number(row.planned_hours)]));
+  const rows: DayPlanRow[] = data.groups
+    .flatMap((group) => group.categories)
+    .filter((category) => (planned.get(category.id) ?? 0) > 0)
+    .map((category) => ({
+      id: category.id,
+      name: category.name,
+      color: category.color,
+      plan: planned.get(category.id)!,
+      done: done[category.id] ?? 0,
+      scheduled: scheduled[category.id] ?? 0,
+      direction: directions[category.id] ?? "at_least",
+    }));
+
+  const nowMinutes = state === "today" ? data.nowMinutes : null;
 
   return (
     <>
@@ -48,18 +113,35 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
         </p>
       )}
 
-      <div className="mt-6">
-        <WeekCalendar
-          days={[day]}
-          today={week.today}
-          mobileDates={[day.date]}
-          nowMinutes={day.date === week.today ? data.nowMinutes : null}
-          blocks={data.blocks}
-          canAddBlocks={data.hasPlanCalendar}
-          canLog={data.hasLogCalendar}
-          groups={data.groups}
-          timeZone={timeZone}
-        />
+      {/* The plan beside the timeline on wide screens, above it on phones */}
+      <div className="mt-6 flex flex-wrap items-start gap-5">
+        <div className="w-full lg:w-96 lg:shrink-0">
+          <DayPlan
+            date={day.date}
+            state={state}
+            rows={rows}
+            weekHref={planHref("week", day.date)}
+            days={data.days.map((candidate) => ({ date: candidate.date, label: candidate.label }))}
+            groups={data.groups}
+            timeZone={timeZone}
+            canPlan={data.hasPlanCalendar}
+            canLog={data.hasLogCalendar}
+            nowMinutes={nowMinutes}
+          />
+        </div>
+        <div className="min-w-0 flex-1 basis-[28rem]">
+          <WeekCalendar
+            days={[day]}
+            today={week.today}
+            mobileDates={[day.date]}
+            nowMinutes={nowMinutes}
+            blocks={data.blocks}
+            canAddBlocks={data.hasPlanCalendar}
+            canLog={data.hasLogCalendar}
+            groups={data.groups}
+            timeZone={timeZone}
+          />
+        </div>
       </div>
     </>
   );
