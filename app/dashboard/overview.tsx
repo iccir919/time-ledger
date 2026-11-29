@@ -109,13 +109,21 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
   // Today: each category with hours typed for today, done against that plan
   const todayDay = calendar.days.find((day) => day.date === week.today)!;
   const limitIds = new Set(goalRows.filter((row) => row.isLimit).map((row) => row.id));
+  // and each limit with time today, even without a plan for the day (limits usually have none)
+  const limitById = new Map(goalRows.filter((row) => row.isLimit).map((row) => [row.id, row]));
   const todayRows = categories
-    .filter((category) => (typed[`${category.id}:${week.today}`] ?? 0) > 0)
+    .filter(
+      (category) =>
+        (typed[`${category.id}:${week.today}`] ?? 0) > 0 ||
+        (limitById.has(category.id) && (actual[`${category.id}:${week.today}`] ?? 0) > 0)
+    )
     .map((category) => ({
       ...category,
-      plan: typed[`${category.id}:${week.today}`],
+      plan: typed[`${category.id}:${week.today}`] ?? 0,
       done: actual[`${category.id}:${week.today}`] ?? 0,
       isLimit: limitIds.has(category.id),
+      // For a limit: the week's limit and how much of it is used so far, today included
+      limit: limitById.get(category.id) ?? null,
     }));
   const doneToday = clockHours(
     calendar.blocks.filter((block) => block.kind === "tracked" && block.startMs < now),
@@ -201,6 +209,22 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
               <ul className="mt-4 space-y-4">
                 {todayRows.map((row) => {
                   const past = row.done - row.plan;
+                  // A limit without a plan for today: today's hours, against the week's limit
+                  if (row.limit && row.plan === 0) {
+                    return (
+                      <li key={row.id}>
+                        <div className="flex items-baseline justify-between gap-3 text-sm">
+                          <span className="flex min-w-0 items-center gap-2 font-medium">
+                            <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
+                            <span className="truncate">{row.name}</span>
+                          </span>
+                          <span className="shrink-0 tabular-nums text-stone-500">
+                            <span className="font-semibold text-stone-900">{formatHours(row.done)}</span> today
+                          </span>
+                        </div>
+                      </li>
+                    );
+                  }
                   return (
                     <li key={row.id}>
                       <div className="flex items-baseline justify-between gap-3 text-sm">

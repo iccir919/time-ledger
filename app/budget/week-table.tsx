@@ -179,13 +179,19 @@ export default function WeekTable({
   // The min / max switch for categories without a goal yet
   const [pendingDirections, setPendingDirections] = useState<Record<string, GoalDirection>>({});
   const [error, setError] = useState<string | null>(null);
-  // A brief "Saved" after an edit goes through
-  const [savedAt, setSavedAt] = useState<number | null>(null);
-  function showSaved() {
+  // A brief "Saved" beside the name of the row that was just edited. It sits in the page
+  // rather than floating, because a floating one left copies behind when a phone scrolled.
+  const [saved, setSaved] = useState<{ id: string; at: number } | null>(null);
+  function showSaved(categoryId: string) {
     const at = Date.now();
-    setSavedAt(at);
-    setTimeout(() => setSavedAt((current) => (current === at ? null : current)), 1500);
+    setSaved({ id: categoryId, at });
+    setTimeout(() => setSaved((current) => (current?.at === at ? null : current)), 1500);
   }
+  const savedMark = (categoryId: string) => (
+    <span aria-live="polite" className="shrink-0 text-xs font-medium text-accent">
+      {saved?.id === categoryId ? "✓ Saved" : ""}
+    </span>
+  );
   // Phones: the day picked in each card
   const [pickedDays, setPickedDays] = useState<Record<string, string>>({});
 
@@ -206,7 +212,7 @@ export default function WeekTable({
       setPlans((current) => ({ ...current, [key]: before ?? 0 }));
       setError(result.error);
     } else {
-      showSaved();
+      showSaved(categoryId);
     }
   }
 
@@ -236,7 +242,7 @@ export default function WeekTable({
       });
       setError(result.error);
     } else {
-      showSaved();
+      showSaved(categoryId);
     }
   }
 
@@ -576,6 +582,7 @@ export default function WeekTable({
         <div className="flex items-center gap-2 text-base font-semibold">
           {swatch(row.category)}
           <span className="truncate">{row.category.name}</span>
+          <span className="ml-auto">{savedMark(row.category.id)}</span>
         </div>
 
         {/* The week's goal, at the top and labelled so it reads as the goal */}
@@ -700,13 +707,6 @@ export default function WeekTable({
         <p className="mb-3 rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</p>
       )}
 
-      {/* A brief confirmation after an edit saves */}
-      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-30 flex justify-center">
-        {savedAt !== null && (
-          <span className="rounded-full bg-stone-900 px-3.5 py-1.5 text-sm text-white shadow-lg">✓ Saved</span>
-        )}
-      </div>
-
       {/* Tablets and up: one table */}
       {/* Scrolls inside itself, so the header row can stay at the top while the rows scroll */}
       <div className="hidden max-h-[calc(100dvh-8rem)] overflow-auto rounded-xl border border-stone-200 bg-white md:block">
@@ -756,6 +756,7 @@ export default function WeekTable({
                         <span className="flex items-center gap-2">
                           {swatch(row.category)}
                           <span className="truncate">{row.category.name}</span>
+                          <span className="ml-auto">{savedMark(row.category.id)}</span>
                         </span>
                       </td>
                       <td className="px-3 py-3">
