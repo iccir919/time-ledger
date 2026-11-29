@@ -20,7 +20,8 @@ export type GoalResult = { error?: string };
 
 // Save one category's goal for one week: its hours and which way it points.
 // Called when a goal field loses focus or its min / max switch is clicked.
-// null (an emptied field) removes the goal; 0 is a real goal of zero hours, always "at most".
+// null (an emptied field) removes the goal, and so does a goal of 0; a limit of 0 is kept
+// ("none at all").
 export async function saveGoal(
   weekStart: string,
   categoryId: string,
@@ -39,7 +40,7 @@ export async function saveGoal(
   const supabase = await createClient();
 
   const { error } =
-    hours === null
+    hours === null || (hours === 0 && direction === "at_least")
       ? await supabase
           .from("weekly_budgets")
           .delete()
@@ -51,7 +52,7 @@ export async function saveGoal(
             week_start: weekStart,
             // A week has 168 hours
             goal: Math.round(Math.min(168, Math.max(0, hours)) * 100) / 100,
-            direction: hours === 0 ? "at_most" : direction,
+            direction,
           },
           { onConflict: "category_id,week_start" }
         );

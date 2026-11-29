@@ -71,15 +71,31 @@ export default function SidebarGoals({
   // Save on blur or Enter, if something changed; the page refreshes with the new numbers
   function save(categoryId: string, nextDirection = direction) {
     const current = goalOf(categoryId);
-    const hours = hoursOrNull(text);
-    // 0 is always a limit
-    const finalDirection: GoalDirection = hours === 0 ? "at_most" : nextDirection;
+    // A goal of 0 hours means nothing, so it's removed, like an empty field. A limit of 0 is
+    // real: "none at all".
+    const typed = hoursOrNull(text);
+    const hours = typed === 0 && nextDirection === "at_least" ? null : typed;
+    const finalDirection: GoalDirection = nextDirection;
     if (hours === current.goal && (hours === null || finalDirection === current.direction)) {
       return;
     }
     setSavingId(categoryId);
     startTransition(async () => {
       const result = await saveGoal(weekStart, categoryId, hours, finalDirection);
+      setSavingId(null);
+      if (result.error) {
+        setErrorId(categoryId);
+      }
+    });
+  }
+
+  // Take a category's goal away for this week
+  function remove(categoryId: string) {
+    setText("");
+    setEditingId(null);
+    setSavingId(categoryId);
+    startTransition(async () => {
+      const result = await saveGoal(weekStart, categoryId, null);
       setSavingId(null);
       if (result.error) {
         setErrorId(categoryId);
@@ -163,14 +179,13 @@ export default function SidebarGoals({
 
                   {isEditing && (
                     <div className="mt-1.5 flex items-center pl-5">
-                      {/* goal: at least; limit: at most. 0 is always a limit. */}
+                      {/* goal: at least; limit: at most */}
                       <button
                         type="button"
                         onClick={() => flip(category.id)}
-                        disabled={hoursOrNull(text) === 0}
                         className="-mr-px h-7 w-12 shrink-0 rounded-l-md border border-accent/40 bg-white text-xs font-medium text-stone-500 hover:brightness-95 disabled:opacity-70"
                       >
-                        {direction === "at_most" || hoursOrNull(text) === 0 ? "limit" : "goal"}
+                        {direction === "at_most" ? "limit" : "goal"}
                       </button>
                       <div className="relative w-16">
                         <input
@@ -198,6 +213,17 @@ export default function SidebarGoals({
                           h
                         </span>
                       </div>
+                      {/* Takes the goal away for this week. onMouseDown keeps the field from saving first. */}
+                      {goal !== null && (
+                        <button
+                          type="button"
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => remove(category.id)}
+                          className="ml-2 text-xs font-medium text-stone-500 hover:text-red-700"
+                        >
+                          Remove
+                        </button>
+                      )}
                     </div>
                   )}
 
