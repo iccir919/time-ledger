@@ -53,31 +53,36 @@ function parseHours(text: string): number | null | undefined {
   return Number.isFinite(hours) && hours >= 0 ? hours : undefined;
 }
 
-// A small hours field that saves when it loses focus (or on Enter). Empty or 0 means none.
+// A small hours field that saves when it loses focus (or on Enter). Empty means none, and so
+// does 0 unless allowZero is set (a 0h limit is a real limit).
 function HoursInput({
   value,
   onSave,
   label,
   placeholder = "+",
+  allowZero = false,
   className = "",
 }: {
   value: number | null;
   onSave: (hours: number | null) => void;
   label: string;
   placeholder?: string;
+  // Keep 0 as a real value (a 0h limit) instead of treating it as empty
+  allowZero?: boolean;
   className?: string;
 }) {
-  const [text, setText] = useState(value ? plain(value) : "");
+  const show = (hours: number | null) => (hours !== null && (hours > 0 || allowZero) ? plain(hours) : "");
+  const [text, setText] = useState(show(value));
 
   function commit() {
     const hours = parseHours(text);
     if (hours === undefined) {
-      setText(value ? plain(value) : "");
+      setText(show(value));
       return;
     }
-    const next = hours === 0 ? null : hours;
-    setText(next ? plain(next) : "");
-    if ((next ?? 0) !== (value ?? 0)) {
+    const next = hours === 0 && !allowZero ? null : hours;
+    setText(show(next));
+    if (next !== value) {
       onSave(next);
     }
   }
@@ -252,9 +257,26 @@ export default function WeekTable({
         onSave={(hours) => saveGoalFor(row.category.id, hours, row.direction)}
         label={`${row.category.name} goal for the week, in hours`}
         placeholder="-"
+        allowZero={row.direction === "at_most"}
         className={compact ? "w-14" : "w-16"}
       />
       <span className="text-xs text-stone-500">h</span>
+      {/* Remove the goal in one click. The spot is always there, so nothing moves when it shows. */}
+      <span className="flex size-7 shrink-0 items-center justify-center">
+        {row.goal && (
+          <button
+            type="button"
+            onClick={() => saveGoalFor(row.category.id, null, row.direction)}
+            aria-label={`Remove ${row.category.name}'s ${row.direction === "at_most" ? "limit" : "goal"}`}
+            title={row.direction === "at_most" ? "Remove limit" : "Remove goal"}
+            className="flex size-7 items-center justify-center rounded-full text-stone-400 hover:bg-stone-100 hover:text-stone-700"
+          >
+            <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.75">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        )}
+      </span>
     </div>
   );
 
@@ -375,7 +397,7 @@ export default function WeekTable({
         <table className="w-full min-w-[68rem] table-fixed border-collapse text-sm">
           <colgroup>
             <col className="w-40" />
-            <col className="w-44" />
+            <col className="w-52" />
             {days.map((day) => (
               <col key={day.date} />
             ))}
