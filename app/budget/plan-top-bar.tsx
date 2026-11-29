@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { buttonClasses } from "@/components/button";
 import Switch, { type SwitchOption } from "@/components/switch";
-import { PHONE_ADD_SLOT } from "@/lib/plan-view";
 
 export type PlanView = "day" | "week" | "month";
 
@@ -47,14 +46,10 @@ export default function PlanTopBar({ view, viewHrefs, title, todayHref, previous
 
   return (
     <>
-      {/* The title and Day | Week | Month. On phones, a view can put its "+ Add" in the empty
-          spot on the right (see calendar-sidebar.tsx). */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 sm:gap-5">
-          <h1 className="text-2xl font-semibold tracking-tight">Plan</h1>
-          <Switch label="Choose a view" options={viewOptions} value={view} />
-        </div>
-        <div id={PHONE_ADD_SLOT} className="lg:hidden" />
+      {/* The title and Day | Week | Month */}
+      <div className="flex items-center gap-3 sm:gap-5">
+        <h1 className="text-2xl font-semibold tracking-tight">Plan</h1>
+        <Switch label="Choose a view" options={viewOptions} value={view} />
       </div>
 
       {/* Today, the arrows, and the day, week or month shown */}

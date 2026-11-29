@@ -80,12 +80,7 @@ export default async function BudgetPage({ searchParams }: BudgetPageProps) {
           <WeekPage userId={user.id} timeZone={sync.timeZone} requested={params.week} />
         )}
         {sync?.status === "ok" && view === "month" && (
-          <MonthPage
-            userId={user.id}
-            timeZone={sync.timeZone}
-            requested={params.month}
-            requestedWeek={params.week}
-          />
+          <MonthPage userId={user.id} timeZone={sync.timeZone} requested={params.month} />
         )}
       </main>
     </div>
@@ -168,10 +163,8 @@ function WeekPage({ userId, timeZone, requested }: ViewPageProps) {
 }
 
 // Month: the top bar for one month, then each of its weeks
-function MonthPage({ userId, timeZone, requested, requestedWeek }: ViewPageProps & { requestedWeek?: string }) {
+function MonthPage({ userId, timeZone, requested }: ViewPageProps) {
   const month = getMonthGrid(timeZone, requested);
-  // The week the month grid's goals sidebar is for (this week unless the URL says otherwise)
-  const week = getWeekInRange(timeZone, requestedWeek, WEEK_RANGE);
   const firstDay = `${month.monthKey}-01`;
 
   return (
@@ -194,7 +187,7 @@ function MonthPage({ userId, timeZone, requested, requestedWeek }: ViewPageProps
           label: "Next month",
         }}
       />
-      <MonthGridView userId={userId} timeZone={timeZone} month={month} week={week} />
+      <MonthGridView userId={userId} timeZone={timeZone} month={month} />
     </>
   );
 }

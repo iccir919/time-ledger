@@ -7,8 +7,11 @@ import Link from "next/link";
 import DayTimeline from "@/components/day-timeline";
 import Switch from "@/components/switch";
 import { formatHours } from "@/lib/hours";
-import type { ColoredCategoryGroup } from "@/app/budget/calendar-sidebar";
-import WeekCalendar, { type CalendarBlock, type CalendarDay } from "@/app/budget/week-calendar";
+import WeekCalendar, {
+  type CalendarBlock,
+  type CalendarDay,
+  type ColoredCategoryGroup,
+} from "@/app/budget/week-calendar";
 
 type TodayCardProps = {
   day: CalendarDay;
@@ -110,19 +113,22 @@ export default function TodayCard({
 
       {view === "calendar" ? (
         <>
-          <WeekCalendar
-            days={[day]}
-            today={day.date}
-            mobileDates={[day.date]}
-            nowMinutes={nowMinutes}
-            blocks={blocks}
-            canAddBlocks={canAddBlocks}
-            canLog={canLog}
-            groups={groups}
-            timeZone={timeZone}
-            scrollHeight={CALENDAR_HEIGHT}
-            headerHref="/budget?view=day"
-          />
+          {/* The calendar has no margin of its own */}
+          <div className="mt-4">
+            <WeekCalendar
+              days={[day]}
+              today={day.date}
+              mobileDates={[day.date]}
+              nowMinutes={nowMinutes}
+              blocks={blocks}
+              canAddBlocks={canAddBlocks}
+              canLog={canLog}
+              groups={groups}
+              timeZone={timeZone}
+              scrollHeight={CALENDAR_HEIGHT}
+              headerHref="/budget?view=day"
+            />
+          </div>
           <p className="mt-2 text-xs text-stone-400">
             Plan on the left, done on the right.
             {(canAddBlocks || canLog) && " Click an empty spot to add time."}

@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { clockHours } from "@/lib/clock-time";
-import { formatHours } from "@/lib/hours";
-import CalendarSidebar, { type ColoredCategoryGroup, type SidebarGoalsData } from "./calendar-sidebar";
 import EventDetailsDialog from "./event-details-dialog";
 import PlanBlockDialog, { type BlockDraft } from "./plan-block-dialog";
-import { UNCATEGORIZED, useHiddenCategories } from "./use-hidden-categories";
+
+export type ColoredCategoryGroup = {
+  id: string;
+  name: string;
+  categories: { id: string; name: string; color: string }[];
+};
 
 // A week view (or a single day): one column per day, hours down the side.
 // Each day is split in two: plan blocks on the left, tracked events on the right.
@@ -77,11 +79,6 @@ type WeekCalendarProps = {
   scrollHeight?: number;
   // Makes the day headers links, e.g. the dashboard's day opens Plan → Calendar
   headerHref?: string;
-  // The Plan page's Calendar view: a sidebar with "+ Add" and category checkboxes
-  // (in place of the button below). Unchecked categories are hidden, remembered on the device.
-  withSidebar?: boolean;
-  // The sidebar's goals (needed with withSidebar)
-  goals?: SidebarGoalsData;
   // Shown above the calendar, in its column (the Plan page's "Needs a time this week")
   above?: ReactNode;
 };
@@ -220,34 +217,12 @@ export default function WeekCalendar({
   timeZone,
   scrollHeight,
   headerHref,
-  withSidebar,
-  goals,
   above,
 }: WeekCalendarProps) {
   // Adding works when there's somewhere to write: the Plan calendar, the Log calendar, or both
   const canAdd = canAddBlocks || canLog;
-  // With the sidebar, leave out blocks whose category is unchecked
-  const { hidden, toggle } = useHiddenCategories();
-  const shown = withSidebar
-    ? blocks.filter((block) => !hidden.has(block.categoryId ?? UNCATEGORIZED))
-    : blocks;
-  const planBlocks = shown.filter((block) => block.kind === "plan");
-
-  // On the Plan page, each day's header also shows its hours: done (overlaps counted once),
-  // plus what's still planned
-  const daySummaries = withSidebar
-    ? days.map((day) => {
-        // Planned time still ahead: all of a later day, the rest of today, none of a past day
-        const aheadFrom =
-          day.date < today ? day.endMs : day.date === today && nowMinutes !== null ? day.startMs + nowMinutes * 60_000 : day.startMs;
-        return {
-          // Done so far: a later day has none yet, today counts up to now
-          done: clockHours(shown.filter((block) => block.kind === "tracked"), day.startMs, aheadFrom),
-          planned: clockHours(planBlocks, aheadFrom, day.endMs),
-        };
-      })
-    : null;
-  const trackedBlocks = shown.filter((block) => block.kind === "tracked");
+  const planBlocks = blocks.filter((block) => block.kind === "plan");
+  const trackedBlocks = blocks.filter((block) => block.kind === "tracked");
   const hours = Array.from({ length: 24 }, (_, hour) => hour);
 
   // "9:00 – 10:30 AM" in the user's time zone
@@ -323,23 +298,7 @@ export default function WeekCalendar({
   }
 
   return (
-    <div
-      className={withSidebar ? "mt-6 grid gap-6 lg:grid-cols-[13rem_minmax(0,1fr)]" : undefined}
-    >
-      {withSidebar && goals && (
-        <CalendarSidebar
-          goals={goals}
-          groups={groups}
-          hidden={hidden}
-          onToggle={toggle}
-          onAdd={canAdd ? openFromButton : undefined}
-          timeZone={timeZone}
-          today={today}
-          // The month the week mostly falls in (its Thursday's)
-          miniMonth={{ initialMonth: days[Math.min(3, days.length - 1)].date.slice(0, 7), selected: days.map((day) => day.date) }}
-        />
-      )}
-
+    <div>
       <div className="min-w-0">
       {above}
       {/* Phones: the whole week as a strip; the 3 days showing are marked */}
@@ -371,9 +330,7 @@ export default function WeekCalendar({
 
       <div
         ref={scrollRef}
-        className={`overflow-x-auto rounded-xl border border-stone-200 bg-white ${
-          withSidebar ? "" : "mt-4"
-        } ${scrollHeight ? "overflow-y-auto" : ""}`}
+        className={`overflow-x-auto rounded-xl border border-stone-200 bg-white ${scrollHeight ? "overflow-y-auto" : ""}`}
         style={scrollHeight ? { maxHeight: scrollHeight } : undefined}
       >
         <div className={isSingleDay ? "" : "md:min-w-[46rem]"}>
@@ -394,7 +351,6 @@ export default function WeekCalendar({
                     {day.weekday} {day.dayNumber}
                   </>
                 )}
-                {daySummaries && <DaySummary {...daySummaries[days.indexOf(day)]} />}
               </div>
             ))}
           </div>
@@ -457,7 +413,7 @@ export default function WeekCalendar({
       </div>
 
       {/* Below the calendar, full width. Later an "Add event" button sits beside it. */}
-      {canAdd && !withSidebar && (
+      {canAdd && (
         <div className="mt-3 flex justify-center gap-3">
           <button
             type="button"
@@ -495,24 +451,5 @@ export default function WeekCalendar({
         />
       )}
     </div>
-  );
-}
-
-// Under a day's header on the Plan page: its done hours (and what's still planned), and a
-// thin bar in category colors on a scale shared with the other days
-function DaySummary({ done, planned }: { done: number; planned: number }) {
-  if (done === 0 && planned === 0) {
-    return <span className="mt-1 block text-[11px] font-normal text-stone-300">–</span>;
-  }
-  return (
-    <span className="mt-1 block text-[11px] font-normal tabular-nums text-stone-600">
-      {done > 0 ? formatHours(done) : ""}
-      {planned > 0 && (
-        <span className="text-stone-400">
-          {done > 0 ? " + " : ""}
-          {formatHours(planned)} plan
-        </span>
-      )}
-    </span>
   );
 }
