@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { looksLikeLogCalendar } from "@/lib/log-calendar";
 import { createClient } from "@/lib/supabase/server";
 import { getWeek } from "@/lib/week";
 import { hideSetup } from "./actions";
@@ -38,11 +39,13 @@ export async function loadSetupSteps() {
   const week = getWeek(settings?.time_zone ?? "UTC");
   const [categoriesResult, calendarsResult, goalsResult] = await Promise.all([
     supabase.from("categories").select("id", { count: "exact", head: true }),
-    supabase.from("tracked_calendars").select("default_category_id"),
+    supabase.from("tracked_calendars").select("name, default_category_id"),
     supabase.from("weekly_budgets").select("id", { count: "exact", head: true }).eq("week_start", week.weekStart),
   ]);
 
-  const calendars = calendarsResult.data ?? [];
+  // The Log calendar is tracked behind the scenes and its events carry their own
+  // category, so it doesn't count as one of "your" calendars here
+  const calendars = (calendarsResult.data ?? []).filter((calendar) => !looksLikeLogCalendar(calendar.name));
   const steps: Step[] = [
     {
       title: "Make your categories",
