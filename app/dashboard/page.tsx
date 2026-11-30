@@ -5,6 +5,7 @@ import ReconnectGoogle from "@/components/reconnect-google";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
 import { getWeek } from "@/lib/week";
 import Overview from "./overview";
+import SetupCard, { loadSetupSteps } from "./setup-card";
 
 // The dashboard is about right now, so it always shows this week
 export default async function Dashboard() {
@@ -19,6 +20,9 @@ export default async function Dashboard() {
 
   const fullName = user.user_metadata.full_name as string | undefined;
   const firstName = fullName?.split(" ")[0] ?? user.email;
+
+  // The "Get set up" steps for new users (null once done or hidden)
+  const setupSteps = await loadSetupSteps();
 
   // Pull recent events from Google. If it fails, still show the page.
   let sync: SyncResult | null = null;
@@ -35,6 +39,8 @@ export default async function Dashboard() {
       <main className="mx-auto max-w-5xl px-6 py-12">
         <h1 className="text-2xl font-semibold tracking-tight">Welcome, {firstName}</h1>
 
+        {setupSteps && <SetupCard steps={setupSteps} />}
+
         {sync === null && (
           <p className="mt-10 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             Couldn&apos;t sync with Google Calendar right now. Try refreshing the page.
@@ -44,7 +50,12 @@ export default async function Dashboard() {
         {sync?.status === "reconnect" && <ReconnectGoogle />}
 
         {sync?.status === "ok" && (
-          <Overview userId={user.id} timeZone={sync.timeZone} week={getWeek(sync.timeZone)} />
+          <Overview
+            userId={user.id}
+            timeZone={sync.timeZone}
+            week={getWeek(sync.timeZone)}
+            setupShowing={setupSteps !== null}
+          />
         )}
       </main>
     </div>

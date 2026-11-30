@@ -153,14 +153,14 @@ isOneToOne: false
                   ]
                 },"user_settings": {
                   Row: {
-                    "last_synced_at": string | null,"log_calendar_id": string | null,"plan_calendar_id": string | null,"plan_calendar_missing": boolean,"plan_synced_from": string | null,"plan_synced_until": string | null,"time_zone": string | null,"updated_at": string,"user_id": string
+                    "last_synced_at": string | null,"log_calendar_id": string | null,"plan_calendar_id": string | null,"plan_calendar_missing": boolean,"plan_synced_from": string | null,"plan_synced_until": string | null,"setup_hidden": boolean,"time_zone": string | null,"updated_at": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "last_synced_at"?: string | null,"log_calendar_id"?: string | null,"plan_calendar_id"?: string | null,"plan_calendar_missing"?: boolean,"plan_synced_from"?: string | null,"plan_synced_until"?: string | null,"time_zone"?: string | null,"updated_at"?: string,"user_id"?: string
+                    "last_synced_at"?: string | null,"log_calendar_id"?: string | null,"plan_calendar_id"?: string | null,"plan_calendar_missing"?: boolean,"plan_synced_from"?: string | null,"plan_synced_until"?: string | null,"setup_hidden"?: boolean,"time_zone"?: string | null,"updated_at"?: string,"user_id"?: string
                   }
                   Update: {
-                    "last_synced_at"?: string | null,"log_calendar_id"?: string | null,"plan_calendar_id"?: string | null,"plan_calendar_missing"?: boolean,"plan_synced_from"?: string | null,"plan_synced_until"?: string | null,"time_zone"?: string | null,"updated_at"?: string,"user_id"?: string
+                    "last_synced_at"?: string | null,"log_calendar_id"?: string | null,"plan_calendar_id"?: string | null,"plan_calendar_missing"?: boolean,"plan_synced_from"?: string | null,"plan_synced_until"?: string | null,"setup_hidden"?: boolean,"time_zone"?: string | null,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     

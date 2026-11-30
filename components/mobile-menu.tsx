@@ -11,7 +11,7 @@ type MobileMenuProps = {
 };
 
 // Phones: a menu button at the left of the header that slides a sidebar in from the left,
-// with every page (the one you're on highlighted), your email and Sign out
+// with every page (the one you're on highlighted), your email, Settings, Sign out and the legal links
 export default function MobileMenu({ pages, email }: MobileMenuProps) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
@@ -114,9 +114,27 @@ export default function MobileMenu({ pages, email }: MobileMenuProps) {
 
         <div className="border-t border-stone-100 px-4 py-4">
           <p className="truncate text-sm text-stone-500">{email}</p>
-          <div className="-ml-3 mt-2">
+          <div className="-ml-3 mt-2 flex flex-wrap items-center gap-1">
+            <Link
+              href="/settings"
+              aria-current={isCurrent("/settings") ? "page" : undefined}
+              onClick={() => setOpen(false)}
+              className={`rounded-lg px-3 py-1.5 text-sm ${
+                isCurrent("/settings") ? "bg-accent-soft font-semibold text-accent" : "text-stone-600 hover:bg-stone-100"
+              }`}
+            >
+              Settings
+            </Link>
             <SignOutButton />
           </div>
+          <p className="mt-3 flex gap-4 text-xs text-stone-500">
+            <Link href="/privacy" onClick={() => setOpen(false)} className="hover:text-stone-800">
+              Privacy
+            </Link>
+            <Link href="/terms" onClick={() => setOpen(false)} className="hover:text-stone-800">
+              Terms
+            </Link>
+          </p>
         </div>
       </aside>
     </div>

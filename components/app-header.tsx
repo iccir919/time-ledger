@@ -26,8 +26,8 @@ function InboxIcon() {
   );
 }
 
-// The bar on every page. Wide screens show every page by name, then the Inbox, the sync icon
-// and Sign out. Phones show a menu button and the logo on the left, the Inbox and the sync icon
+// The bar on every page. Wide screens show every page by name, then the Inbox, the sync icon,
+// Settings (shown as your email on the widest screens) and Sign out. Phones show a menu button and the logo on the left, the Inbox and the sync icon
 // on the right; the menu slides in from the left with the pages, your email and Sign out.
 export default async function AppHeader({ email }: AppHeaderProps) {
   // How many events still need a category, for the Inbox button
@@ -77,8 +77,15 @@ export default async function AppHeader({ email }: AppHeaderProps) {
           </Link>
           <SyncStatus />
 
-          {/* Wide screens: email (widest only) and Sign out */}
-          <span className="ml-2 hidden text-sm text-stone-500 xl:inline">{email}</span>
+          {/* Wide screens: Settings (your email on the widest) and Sign out */}
+          <Link
+            href="/settings"
+            title="Settings"
+            className="ml-2 hidden rounded-lg px-2 py-1.5 text-sm text-stone-600 hover:bg-stone-100 hover:text-stone-900 md:inline"
+          >
+            <span className="xl:hidden">Settings</span>
+            <span className="hidden xl:inline">{email}</span>
+          </Link>
           <div className="hidden md:block">
             <SignOutButton />
           </div>

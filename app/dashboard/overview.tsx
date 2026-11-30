@@ -12,13 +12,15 @@ type OverviewProps = {
   userId: string;
   timeZone: string;
   week: Week;
+  // The setup card is showing, so leave its steps (like choosing calendars) out of Needs attention
+  setupShowing?: boolean;
 };
 
 const LEGEND_COLOR = "#78716c";
 
 // The dashboard: a glimpse of today, the week as bars against its goals, and what needs you.
 // Each card gives the headline and links to the view where the detail lives (Day, Week).
-export default async function Overview({ userId, timeZone, week }: OverviewProps) {
+export default async function Overview({ userId, timeZone, week, setupShowing = false }: OverviewProps) {
   const supabase = await createClient();
 
   const [calendar, goalsResult, nextGoalsResult, eventsResult, trackedResult, dayPlansResult] = await Promise.all([
@@ -144,7 +146,7 @@ export default async function Overview({ userId, timeZone, week }: OverviewProps
   const shortGoals = weekStillOpen
     ? goalRows.filter((row) => !row.isLimit && row.done + row.ahead < row.goal - 0.005)
     : [];
-  const noTrackedCalendars = (trackedResult.count ?? 0) === 0;
+  const noTrackedCalendars = !setupShowing && (trackedResult.count ?? 0) === 0;
   const uncategorizedCount = events.filter((event) => !event.category_id).length;
   // Friday, Saturday, or Sunday (days 4 to 6, counting Monday as 0)
   const isLateInWeek = week.days.findIndex((day) => day.date === week.today) >= 4;
