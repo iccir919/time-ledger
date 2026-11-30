@@ -70,7 +70,7 @@ export default function SetupCalendarsCard({ hasPlan, hasLog, planCalendarName, 
 
       <p className="pr-8 text-sm font-medium text-stone-900">Start planning your week</p>
       <p className="mt-1 text-sm text-stone-600">
-        Time Ledger can add {hasPlan || hasLog ? "a calendar" : "two calendars"} to your Google account.
+        Time Register can add {hasPlan || hasLog ? "a calendar" : "two calendars"} to your Google account.
         {!hasPlan && !hasLog && " Use one or both."}
       </p>
 

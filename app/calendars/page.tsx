@@ -36,7 +36,7 @@ export default async function CalendarsPage({ searchParams }: CalendarsPageProps
           <section className="mt-10 rounded-xl border border-stone-200 bg-white p-8">
             <h2 className="font-semibold">Reconnect Google Calendar</h2>
             <p className="mt-2 text-sm leading-relaxed text-stone-600">
-              Time Ledger needs permission to read your calendars. Sign in with Google again to
+              Time Register needs permission to read your calendars. Sign in with Google again to
               reconnect.
             </p>
             <div className="mt-6 max-w-xs">
@@ -80,7 +80,7 @@ export default async function CalendarsPage({ searchParams }: CalendarsPageProps
   const planCalendar = inGoogle(savedPlanId);
   const logCalendar = inGoogle(savedLogId);
 
-  // Calendars another copy of Time Ledger made (local vs production). They're hidden,
+  // Calendars another copy of Time Register made (local vs production). They're hidden,
   // unless this copy is somehow tracking one, so it can still be unchecked.
   const isOtherCopy = (calendar: GoogleCalendar) =>
     calendar.id !== savedPlanId &&
@@ -137,7 +137,7 @@ export default async function CalendarsPage({ searchParams }: CalendarsPageProps
         </section>
 
         <section className="mt-12">
-          <h2 className="font-semibold">Time Ledger&apos;s calendars</h2>
+          <h2 className="font-semibold">Time Register&apos;s calendars</h2>
           <p className="mt-1 text-sm leading-relaxed text-stone-600">
             Calendars this app makes in your Google account, so &ldquo;+ Add&rdquo; can put time there.
             It can only change these, never your others.
@@ -175,7 +175,7 @@ export default async function CalendarsPage({ searchParams }: CalendarsPageProps
 
         {hidden.length > 0 && (
           <p className="mt-8 text-xs text-stone-400">
-            Hidden: {hidden.map(nameOf).join(", ")}, made by another copy of Time Ledger.
+            Hidden: {hidden.map(nameOf).join(", ")}, made by another copy of Time Register.
           </p>
         )}
       </main>
@@ -283,7 +283,7 @@ function AppCalendar({
       )}
       {status === "needs_permission" && (
         <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-          Time Ledger needs permission to manage its calendars. Sign out, sign back in, and approve the
+          Time Register needs permission to manage its calendars. Sign out, sign back in, and approve the
           new permission on Google&apos;s screen, then try again.
         </p>
       )}

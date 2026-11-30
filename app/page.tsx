@@ -101,7 +101,7 @@ export default async function Home({ searchParams }: HomeProps) {
           <p className="text-sm font-semibold uppercase tracking-wider text-accent">Budget your time</p>
           <h1 className="mt-3 text-4xl font-bold tracking-tight sm:text-5xl">Give every hour a job.</h1>
           <p className="mt-5 max-w-xl text-lg leading-relaxed text-stone-600">
-            Your calendar already knows where your time went. Time Ledger turns it into a weekly budget: set goals
+            Your calendar already knows where your time went. Time Register turns it into a weekly budget: set goals
             and limits by category, plan your days, and see what you did against what you planned.
           </p>
 

@@ -16,7 +16,7 @@ export type GoogleEvent = {
   start: { dateTime?: string; date?: string };
   end: { dateTime?: string; date?: string };
   attendees?: { self?: boolean; responseStatus?: string }[];
-  // Hidden data Time Ledger stores on events it writes, e.g. the category's ID
+  // Hidden data Time Register stores on events it writes, e.g. the category's ID
   extendedProperties?: { private?: Record<string, string> };
 };
 
@@ -216,7 +216,7 @@ export async function createGoogleCalendar(accessToken: string, name: string, ti
   return data.id;
 }
 
-// Delete a calendar Time Ledger created, along with all its events.
+// Delete a calendar Time Register created, along with all its events.
 // Needs the calendar.app.created permission.
 export async function deleteGoogleCalendar(accessToken: string, calendarId: string) {
   await googleRequest<void>(

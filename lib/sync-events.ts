@@ -73,7 +73,7 @@ async function syncOnce(userId: string, forceRefresh: boolean): Promise<SyncOutc
     throw new Error(categoriesResult.error.message);
   }
 
-  // Events Time Ledger wrote (like done time logged in the app) carry their category's ID.
+  // Events Time Register wrote (like done time logged in the app) carry their category's ID.
   // Only IDs of this user's categories count, in case a category was deleted since.
   const categoryIds = new Set(categoriesResult.data.map((category) => category.id));
   const taggedCategory = (event: GoogleEvent) => {
@@ -119,7 +119,7 @@ async function syncOnce(userId: string, forceRefresh: boolean): Promise<SyncOutc
       title: event.summary ?? "(No title)",
       start_at: event.start.dateTime!,
       end_at: event.end.dateTime!,
-      // A category Time Ledger tagged the event with comes first (so changing it in the app
+      // A category Time Register tagged the event with comes first (so changing it in the app
       // sticks); then one the user already chose; then the calendar's default
       category_id:
         taggedCategory(event) ?? savedByGoogleId.get(event.id)?.category_id ?? calendar.default_category_id,

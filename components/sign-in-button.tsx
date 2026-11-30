@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { signInWithGoogle } from "@/lib/google-sign-in";
 
 type SignInButtonProps = {
   // Extra classes, e.g. for width; the look stays the same
   className?: string;
+  // A small, quiet "Sign in" for headers, instead of the big green button
+  compact?: boolean;
 };
 
 // The Google "G", in Google's colors, on a white circle so it reads on the accent button
@@ -21,8 +23,20 @@ function GoogleMark() {
   );
 }
 
-export default function SignInButton({ className = "" }: SignInButtonProps) {
+export default function SignInButton({ className = "", compact = false }: SignInButtonProps) {
   const [loading, setLoading] = useState(false);
+
+  // Coming back from Google with the Back button restores this page as it was left,
+  // stuck on "Redirecting...". Reset it so the button works again.
+  useEffect(() => {
+    const reset = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setLoading(false);
+      }
+    };
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
 
   async function signIn() {
     setLoading(true);
@@ -30,6 +44,19 @@ export default function SignInButton({ className = "" }: SignInButtonProps) {
     if (error) {
       setLoading(false);
     }
+  }
+
+  if (compact) {
+    return (
+      <button
+        type="button"
+        onClick={signIn}
+        disabled={loading}
+        className={`rounded-lg px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-100 hover:text-stone-900 disabled:opacity-60 ${className}`}
+      >
+        {loading ? "Redirecting..." : "Sign in"}
+      </button>
+    );
   }
 
   return (

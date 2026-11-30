@@ -49,7 +49,7 @@ export async function setCalendarTracked(
   const supabase = await createClient();
 
   if ((await appCalendarIds(supabase)).includes(calendarId)) {
-    return { error: "This calendar belongs to Time Ledger." };
+    return { error: "This calendar belongs to Time Register." };
   }
 
   const { error } = tracked
@@ -81,7 +81,7 @@ export async function setDefaultCategory(calendarId: string, categoryId: string 
   const supabase = await createClient();
 
   if ((await appCalendarIds(supabase)).includes(calendarId)) {
-    return { error: "This calendar belongs to Time Ledger." };
+    return { error: "This calendar belongs to Time Register." };
   }
 
   const { error } = await supabase
@@ -108,7 +108,7 @@ function backTo(formData: FormData, status: string, which: "plan" | "log" = "pla
   return `${url.pathname}${url.search}`;
 }
 
-// Create the "Time Ledger Plan" calendar in the user's Google account.
+// Create the "Time Register Plan" calendar in the user's Google account.
 // If it already exists, keep using it instead of making a second one.
 export async function createPlanCalendar(formData: FormData) {
   const supabase = await createClient();
@@ -255,7 +255,7 @@ export async function deletePlanCalendar() {
   redirect("/calendars?plan=deleted");
 }
 
-// Create the "Time Ledger Log" calendar in the user's Google account, for done time logged
+// Create the "Time Register Log" calendar in the user's Google account, for done time logged
 // in the app, and track it so its events count. If it already exists, keep using it.
 // Goes back to the form's return_to (the Plan page's setup card), or the Calendars page.
 export async function createLogCalendar(formData: FormData) {

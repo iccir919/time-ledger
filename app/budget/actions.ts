@@ -246,7 +246,7 @@ export async function saveBlock(formData: FormData): Promise<BlockResult> {
     }
   } catch (error) {
     if (error instanceof GoogleApiError && error.status === 403) {
-      return { error: "Time Ledger needs permission to change events. Sign out and back in." };
+      return { error: "Time Register needs permission to change events. Sign out and back in." };
     }
     if (error instanceof GoogleApiError && (error.status === 404 || error.status === 410)) {
       return {
@@ -302,7 +302,7 @@ export async function deleteBlock(blockId: string, kind: BlockKind): Promise<Blo
     }
   } catch (error) {
     if (error instanceof GoogleApiError && error.status === 403) {
-      return { error: "Time Ledger needs permission to change events. Sign out and back in." };
+      return { error: "Time Register needs permission to change events. Sign out and back in." };
     }
     // 404 or 410: it's already gone, which is what we wanted
     if (!(error instanceof GoogleApiError && (error.status === 404 || error.status === 410))) {

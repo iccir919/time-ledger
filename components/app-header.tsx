@@ -51,7 +51,7 @@ export default async function AppHeader({ email }: AppHeaderProps) {
         <div className="flex items-center gap-2 md:gap-6">
           <MobileMenu pages={PAGES} email={email} />
           <Link href="/dashboard" className="whitespace-nowrap font-semibold tracking-tight">
-            Time Ledger
+            Time Register
           </Link>
 
           {/* Wide screens: every page by name */}

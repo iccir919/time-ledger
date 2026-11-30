@@ -1,6 +1,7 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { buttonClasses } from "@/components/button";
-import { directionOf, type GoalDirection } from "@/lib/goals";
+import { directionOf, NO_GOAL_COOKIE, type GoalDirection } from "@/lib/goals";
 import { formatHours, hoursWithin } from "@/lib/hours";
 import { doneSoFar } from "@/lib/plan-math";
 import { createClient } from "@/lib/supabase/server";
@@ -154,6 +155,7 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
         weekTracked={trackingStart === null || isTracked(week.weekStart)}
         actual={actual}
         typed={typed}
+        noGoalHidden={(await cookies()).get(NO_GOAL_COOKIE)?.value === "1"}
       />
 
       {uncategorizedHours > 0 && (

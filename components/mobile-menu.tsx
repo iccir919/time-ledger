@@ -78,7 +78,7 @@ export default function MobileMenu({ pages, email }: MobileMenuProps) {
         }`}
       >
         <div className="flex items-center justify-between border-b border-stone-100 px-4 py-3">
-          <span className="font-semibold tracking-tight">Time Ledger</span>
+          <span className="font-semibold tracking-tight">Time Register</span>
           <button
             type="button"
             aria-label="Close menu"

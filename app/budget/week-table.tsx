@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useState, type ReactNode } from "react";
-import { directionOf, type GoalDirection } from "@/lib/goals";
+import { directionOf, NO_GOAL_COOKIE, type GoalDirection } from "@/lib/goals";
 import GoalMeter, { missedStyle, stripeOf } from "@/components/goal-meter";
 import HourLines, { linesFor } from "@/components/hour-lines";
 import { formatHours } from "@/lib/hours";
@@ -28,6 +28,8 @@ type WeekTableProps = {
   // Done and typed hours, keyed by "<categoryId>:<date>"
   actual: Record<string, number>;
   typed: Record<string, number>;
+  // The user hid the "No goal" group before (remembered in a cookie)
+  noGoalHidden: boolean;
 };
 
 const keyOf = (categoryId: string, date: string) => `${categoryId}:${date}`;
@@ -164,6 +166,7 @@ export default function WeekTable({
   weekTracked,
   actual,
   typed,
+  noGoalHidden,
 }: WeekTableProps) {
   // Saved right away on screen, then on the server; put back if the save fails
   const [plans, setPlans] = useState(typed);
@@ -292,9 +295,17 @@ export default function WeekTable({
     { key: "none", title: "No goal", rows: rows.filter((row) => !row.goal) },
   ].filter((group) => group.rows.length > 0);
 
-  // "No goal" starts open only when one of its categories has hours this week
-  const [noGoalOpen, setNoGoalOpen] = useState(() => rows.some((row) => !row.goal && row.hasHours));
+  // "No goal" starts open, unless the user hid it before. Hiding or showing it is remembered
+  // in a cookie, so the server can draw it the same way next time.
+  const [noGoalOpen, setNoGoalOpen] = useState(!noGoalHidden);
   const isOpen = (key: string) => key !== "none" || noGoalOpen;
+  function toggleNoGoal() {
+    const open = !noGoalOpen;
+    setNoGoalOpen(open);
+    document.cookie = open
+      ? `${NO_GOAL_COOKIE}=; path=/; max-age=0; samesite=lax`
+      : `${NO_GOAL_COOKIE}=1; path=/; max-age=31536000; samesite=lax`;
+  }
 
   // Each day's hours across categories: done on past days, the bigger of plan and done today,
   // the plan on later days
@@ -304,7 +315,7 @@ export default function WeekTable({
     group.key === "none" ? (
       <button
         type="button"
-        onClick={() => setNoGoalOpen((open) => !open)}
+        onClick={toggleNoGoal}
         aria-expanded={noGoalOpen}
         className="flex items-center gap-1.5 text-xs font-medium text-stone-500 hover:text-stone-800"
       >
