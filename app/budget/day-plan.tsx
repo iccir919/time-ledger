@@ -12,11 +12,11 @@ export type DayPlanRow = {
   id: string;
   name: string;
   color: string;
-  // Hours typed for this day
+  // The day's plan: the larger of the hours typed and the Plan calendar's time
   plan: number;
   // Hours done so far this day
   done: number;
-  // Plan calendar hours still ahead this day (none on a past day)
+  // Plan calendar hours still ahead this day (none on a past day), shown inside the bar
   scheduled: number;
   // The week's goal direction: a limit's day shows "used" and "room"
   direction: GoalDirection;
@@ -46,7 +46,7 @@ function toTime(minutes: number) {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
-// The popup's starting point for scheduling: the unscheduled hours (rounded up to 15 minutes),
+// The popup's starting point for adding time: the plan hours without a time (rounded up to 15 minutes),
 // at the next full hour today or 9 AM on a later day, kept inside the day
 function draftFor(categoryId: string, hours: number, date: string, nowMinutes: number | null): BlockDraft {
   const length = Math.max(15, Math.ceil((hours * 60) / 15) * 15);
@@ -57,9 +57,9 @@ function draftFor(categoryId: string, hours: number, date: string, nowMinutes: n
 }
 
 // Plan → Day, beside the timeline: each category planned for the day, as one bar against the
-// day's plan (the same bar as Week: solid done, gray scheduled still ahead, faint missed on a
-// past day, past the tick solid for a goal and striped for a limit). Under it, how much of the
-// rest has a time, with a button to schedule what doesn't.
+// day's plan (the same bar as Week: solid done, outlined for plan still ahead on the calendar,
+// gray for plan ahead with no time yet, hollow for missed on a past day, past the tick solid
+// for a goal and striped for a limit). Under it, a button to put the rest on the calendar.
 export default function DayPlan({
   date,
   state,
@@ -106,9 +106,10 @@ export default function DayPlan({
             <ul className="space-y-5">
           {section.rows.map((row) => {
             const isLimit = row.direction === "at_most";
-            // Scheduled time still ahead, up to what the plan still needs
-            const ahead = Math.min(row.scheduled, Math.max(0, row.plan - row.done));
-            const unscheduled = Math.max(0, row.plan - row.done - row.scheduled);
+            // Plan still ahead, how much of it is on the calendar, and how much has no time yet
+            const ahead = Math.max(0, row.plan - row.done);
+            const onCalendar = Math.min(row.scheduled, ahead);
+            const unscheduled = Math.max(0, ahead - onCalendar);
             const past = row.done - row.plan;
 
             return (
@@ -120,8 +121,8 @@ export default function DayPlan({
                   </span>
                   <span className="shrink-0 text-sm tabular-nums text-stone-500">
                     <span className="font-semibold text-stone-900">{formatHours(row.done)}</span> done ·{" "}
-                    {formatHours(row.plan)} planned
-                    {past > EPSILON && <> · {isLimit ? `${formatHours(past)} over` : `+${formatHours(past)} extra`}</>}
+                    {formatHours(row.plan)} plan
+                    {isLimit && past > EPSILON && <> · {formatHours(past)} over</>}
                   </span>
                 </div>
 
@@ -130,30 +131,23 @@ export default function DayPlan({
                   color={row.color}
                   done={row.done}
                   ahead={state === "past" ? 0 : ahead}
+                  scheduled={state === "past" ? 0 : onCalendar}
                   missed={state === "past" ? Math.max(0, row.plan - row.done) : 0}
                   target={row.plan}
                   isLimit={isLimit}
                 />
 
-                {/* One line under the bar, always there so rows keep their height */}
-                <div className="mt-1.5 flex min-h-8 items-center justify-between gap-3 text-sm text-stone-500">
-                  {state !== "past" && !isLimit && (row.scheduled > EPSILON || unscheduled > EPSILON) && (
-                    <>
-                      <span>
-                        {row.scheduled > EPSILON && <>{formatHours(row.scheduled)} scheduled</>}
-                        {row.scheduled > EPSILON && unscheduled > EPSILON && " · "}
-                        {unscheduled > EPSILON && <>{formatHours(unscheduled)} not scheduled</>}
-                      </span>
-                      {unscheduled > EPSILON && canPlan && (
-                        <button
-                          type="button"
-                          onClick={() => setDraft(draftFor(row.id, unscheduled, date, nowMinutes))}
-                          className="shrink-0 py-1 font-medium text-accent hover:underline"
-                        >
-                          Schedule
-                        </button>
-                      )}
-                    </>
+                {/* Under the bar: a way to give the rest of the plan a time, while some has none.
+                    Always there so rows keep their height. */}
+                <div className="mt-1.5 flex min-h-8 items-center justify-end gap-3 text-sm">
+                  {state !== "past" && !isLimit && unscheduled > EPSILON && canPlan && (
+                    <button
+                      type="button"
+                      onClick={() => setDraft(draftFor(row.id, unscheduled, date, nowMinutes))}
+                      className="shrink-0 py-1 font-medium text-accent hover:underline"
+                    >
+                      Add {formatHours(unscheduled)} to calendar
+                    </button>
                   )}
                 </div>
               </li>

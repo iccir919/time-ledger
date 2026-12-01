@@ -98,6 +98,7 @@ export async function saveDayPlan(
   }
 
   revalidatePath("/budget");
+  revalidatePath("/dashboard");
   return {};
 }
 

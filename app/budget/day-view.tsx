@@ -27,7 +27,8 @@ function hoursInside(startMs: number, endMs: number, fromMs: number, toMs: numbe
   return Math.max(0, Math.min(endMs, toMs) - Math.max(startMs, fromMs)) / HOUR;
 }
 
-// Plan → Day: the day's plan per category (typed hours, done, scheduled), then its timeline
+// Plan → Day: the day's plan per category (the larger of typed hours and Plan calendar time),
+// done against it, then its timeline
 // with tracked events and the Plan calendar's blocks.
 export default async function DayView({ userId, timeZone, week, date }: DayViewProps) {
   const supabase = await createClient();
@@ -48,9 +49,10 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
   const state = day.date < week.today ? "past" : day.date === week.today ? "today" : "future";
   const now = Date.now();
 
-  // Done so far (the passed part of tracked events, in 15-minute steps) and scheduled still
-  // ahead (plan blocks that haven't started), per category, inside this day
+  // Done so far (the passed part of tracked events, in 15-minute steps), all Plan calendar time
+  // this day (for the plan), and the calendar time still ahead (for the bar), per category
   const done: Record<string, number> = {};
+  const onCalendar: Record<string, number> = {};
   const scheduled: Record<string, number> = {};
   // Done time this day without a category yet, for the inbox nudge
   let uncategorizedHours = 0;
@@ -64,9 +66,12 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
     if (block.kind === "tracked") {
       const hours = hoursInside(block.startMs, doneUntil(block.startMs, block.endMs, now), day.startMs, day.endMs);
       done[block.categoryId] = (done[block.categoryId] ?? 0) + hours;
-    } else if (block.kind === "plan" && block.startMs >= now) {
-      scheduled[block.categoryId] =
-        (scheduled[block.categoryId] ?? 0) + hoursInside(block.startMs, block.endMs, day.startMs, day.endMs);
+    } else if (block.kind === "plan") {
+      const hours = hoursInside(block.startMs, block.endMs, day.startMs, day.endMs);
+      onCalendar[block.categoryId] = (onCalendar[block.categoryId] ?? 0) + hours;
+      if (block.startMs >= now) {
+        scheduled[block.categoryId] = (scheduled[block.categoryId] ?? 0) + hours;
+      }
     }
   }
 
@@ -75,16 +80,18 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
     directions[row.category_id] = directionOf(Number(row.goal), row.direction as GoalDirection);
   }
 
-  // A row per category with hours typed for this day, in the usual category order
-  const planned = new Map(dayPlansResult.data.map((row) => [row.category_id, Number(row.planned_hours)]));
+  // A row per category with a plan this day, in the usual category order. The plan is the larger
+  // of the hours typed and the category's time on the Plan calendar.
+  const typed = new Map(dayPlansResult.data.map((row) => [row.category_id, Number(row.planned_hours)]));
+  const planOf = (categoryId: string) => Math.max(typed.get(categoryId) ?? 0, onCalendar[categoryId] ?? 0);
   const rows: DayPlanRow[] = data.groups
     .flatMap((group) => group.categories)
-    .filter((category) => (planned.get(category.id) ?? 0) > 0)
+    .filter((category) => planOf(category.id) > 0)
     .map((category) => ({
       id: category.id,
       name: category.name,
       color: category.color,
-      plan: planned.get(category.id)!,
+      plan: planOf(category.id),
       done: done[category.id] ?? 0,
       scheduled: scheduled[category.id] ?? 0,
       direction: directions[category.id] ?? "at_least",

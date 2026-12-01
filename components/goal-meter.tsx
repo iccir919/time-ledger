@@ -4,8 +4,9 @@ import type { CSSProperties } from "react";
 // they all read the same way:
 // - solid: done, up to the target
 // - past the target: solid for a goal (extra is good), striped for a limit (over is not)
-// - hollow (an outline in the category color): planned time that didn't happen (missed)
-// - gray: time still planned
+// - hollow (an outline in the category color): planned time that didn't happen
+// - tinted with an outline: plan still ahead that has a time on the Plan calendar
+// - gray: plan still ahead with no time yet
 // - a black tick at the target
 // Colors come from the category, so the bar always matches its swatch.
 
@@ -14,6 +15,8 @@ type GoalMeterProps = {
   done: number;
   // Hours still planned (gray)
   ahead?: number;
+  // How much of ahead is on the Plan calendar (drawn tinted and outlined, before the gray)
+  scheduled?: number;
   // The goal, limit or day's plan; null for none (then the bar is just done and planned)
   target?: number | null;
   isLimit?: boolean;
@@ -36,6 +39,12 @@ export const missedStyle = (color: string): CSSProperties => ({
   background: "transparent",
   boxShadow: `inset 0 0 0 1.5px ${color}`,
 });
+// Plan ahead with a time on the Plan calendar: a light tint with an outline, like calendar
+// blocks on the Today timeline
+export const calendarStyle = (color: string): CSSProperties => ({
+  backgroundColor: `color-mix(in srgb, ${color} 20%, transparent)`,
+  boxShadow: `inset 0 0 0 1.5px ${color}`,
+});
 // Time past a limit: stripes of the category color
 export const stripeOf = (color: string) =>
   `repeating-linear-gradient(135deg, ${color} 0 3px, color-mix(in srgb, ${color} 35%, transparent) 3px 6px)`;
@@ -44,6 +53,7 @@ export default function GoalMeter({
   color,
   done,
   ahead = 0,
+  scheduled = 0,
   target = null,
   isLimit = false,
   missed = 0,
@@ -54,6 +64,7 @@ export default function GoalMeter({
   label,
   className = "",
 }: GoalMeterProps) {
+  const onCalendar = Math.min(Math.max(0, scheduled), ahead);
   const within = target === null ? done : Math.min(done, target);
   const past = target === null ? 0 : Math.max(0, done - target);
   const reach = Math.max(target ?? 0, within + past + missed + ahead);
@@ -71,7 +82,8 @@ export default function GoalMeter({
         <div style={{ width: share(within), backgroundColor: color }} />
         <div style={{ width: share(past), background: isLimit ? stripeOf(color) : color }} />
         <div style={{ width: share(missed), ...missedStyle(color) }} />
-        <div className="bg-stone-300" style={{ width: share(ahead) }} />
+        <div style={{ width: share(onCalendar), ...calendarStyle(color) }} />
+        <div className="bg-stone-300" style={{ width: share(ahead - onCalendar) }} />
       </div>
       {showTick && (
         <div
@@ -91,12 +103,13 @@ export default function GoalMeter({
 }
 
 // The words under a bar: done against the target first ("13.5 / 19h"), then a quieter note:
-// "+1h extra" for a goal or "4h over" for a limit (done time only), and "+4 planned" for plan
-// still ahead. Done and planned are never added together, so "13.5 / 19h" always means done.
+// "4h over" for a limit (done time only) and "+4 planned" for plan still ahead. Done and
+// planned are never added together, so "13.5 / 19h" always means done. Done past a goal shows
+// in the bar, not as words.
 export function meterLabel(done: number, ahead: number, target: number | null, isLimit: boolean) {
   const plain = (hours: number) => String(Number(hours.toFixed(2)));
   const past = target === null ? 0 : done - target;
-  const pastText = past > 0.005 ? (isLimit ? `${plain(past)}h over` : `+${plain(past)}h extra`) : "";
+  const pastText = isLimit && past > 0.005 ? `${plain(past)}h over` : "";
   const plannedText = ahead > 0.005 ? `+${plain(ahead)} planned` : "";
   return {
     total: target === null ? `${plain(done)}h` : `${plain(done)} / ${plain(target)}h${isLimit ? " max" : ""}`,

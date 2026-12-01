@@ -3,7 +3,8 @@ import { stripeOf } from "@/components/goal-meter";
 import HourLines, { linesFor } from "@/components/hour-lines";
 import { directionOf, type GoalDirection } from "@/lib/goals";
 import { formatHours } from "@/lib/hours";
-import { doneSoFar, hoursByDay } from "@/lib/plan-math";
+import { loadCalendarPlans } from "@/lib/calendar-plans";
+import { doneSoFar, hoursByDay, mergePlans } from "@/lib/plan-math";
 import { createClient } from "@/lib/supabase/server";
 import { loadTrackingStart } from "@/lib/tracking-start";
 import { getWeek, type MonthGrid, type Week } from "@/lib/week";
@@ -42,7 +43,7 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
   const rangeStart = weeks[0].start;
   const rangeEnd = weeks[weeks.length - 1].end;
 
-  const [groupsResult, trackingStart, goalsResult, eventsResult, dayPlansResult] = await Promise.all([
+  const [groupsResult, trackingStart, goalsResult, eventsResult, dayPlansResult, calendar] = await Promise.all([
     supabase
       .from("category_groups")
       .select("categories(id, name, color)")
@@ -66,6 +67,8 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
       .select("category_id, plan_date, planned_hours")
       .gte("plan_date", allDays[0].date)
       .lte("plan_date", allDays[allDays.length - 1].date),
+    // Plan calendar time per category per day: a day's plan is the larger of this and the typed hours
+    loadCalendarPlans({ start: rangeStart, end: rangeEnd, days: allDays }),
   ]);
   for (const result of [groupsResult, goalsResult, eventsResult, dayPlansResult]) {
     if (result.error) {
@@ -87,6 +90,7 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
   for (const plan of dayPlansResult.data ?? []) {
     typed[`${plan.category_id}:${plan.plan_date}`] = Number(plan.planned_hours);
   }
+  const plans = mergePlans(typed, calendar);
   const goals = new Map<string, { goal: number; isLimit: boolean }>();
   for (const row of goalsResult.data ?? []) {
     const goal = Number(row.goal);
@@ -127,7 +131,7 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
         const bars: DayBar[] = week.days.map((day) => {
           const key = `${category.id}:${day.date}`;
           if (day.date > today) {
-            return { done: 0, over: 0, planned: typed[key] ?? 0 };
+            return { done: 0, over: 0, planned: plans[key] ?? 0 };
           }
           const done = actual[key] ?? 0;
           const before = used;
@@ -345,7 +349,7 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
                 </span>
                 <span className="shrink-0 text-sm tabular-nums text-stone-500">
                   <span className="font-semibold text-stone-900">{formatHours(row.done)}</span>
-                  {row.planned > 0 && <> · {formatHours(row.done + row.planned)} est.</>}
+                  {row.planned > 0 && <> · +{formatHours(row.planned)} planned</>}
                 </span>
               </div>
 
@@ -363,10 +367,8 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
                 const cell = row.cells[index];
                 const past = cell.goal ? cell.done - cell.goal.goal : 0;
                 const note = [
-                  past > EPSILON ? (cell.goal!.isLimit ? `${formatHours(past)} over` : `+${formatHours(past)} extra`) : "",
-                  cell.planned > EPSILON
-                    ? `+${formatHours(cell.planned)} planned · ${formatHours(cell.done + cell.planned)} estimate`
-                    : "",
+                  past > EPSILON && cell.goal!.isLimit ? `${formatHours(past)} over` : "",
+                  cell.planned > EPSILON ? `+${formatHours(cell.planned)} planned` : "",
                 ]
                   .filter(Boolean)
                   .join(" · ");
@@ -411,15 +413,15 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
         <span className="flex items-center gap-1.5">
           <span className="h-3 w-2 rounded-sm bg-stone-500" />
-          Done each day
+          Done
         </span>
         <span className="flex items-center gap-1.5">
           <span className="h-3 w-2 rounded-sm bg-stone-300" />
-          Planned
+          Plan
         </span>
         <span className="flex items-center gap-1.5">
           <span className="h-3 w-2 rounded-sm" style={{ background: stripeOf("#78716c") }} />
-          Past the week&apos;s limit
+          Over a limit
         </span>
       </div>
     </div>

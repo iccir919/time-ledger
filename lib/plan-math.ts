@@ -3,11 +3,13 @@ import { hoursWithin } from "@/lib/hours";
 // How the app counts plans, shared by the Plan page, the dashboard and Trends so they
 // always agree. Every map is keyed by "<categoryId>:<date>".
 //
-// The words, each with one meaning:
-// - Goal: a week's target for a category (weekly_budgets)
-// - Plan: hours typed for a category on a day (daily_plans)
-// - Scheduled: Plan calendar blocks, which give plan hours a time. Never counted as plan.
+// The words, each with one meaning (the app uses only these):
+// - Goal: hours a week should have at least (weekly_budgets, at_least)
+// - Limit: hours a week should have at most (weekly_budgets, at_most)
+// - Plan: a day's intended hours for a category: the larger of the hours typed for it
+//   (daily_plans) and its blocks on the Plan calendar that day (see mergePlans)
 // - Done: time from tracked calendars that has already happened (events)
+// - Over: done time past a limit
 
 type Day = { date: string; start: Date; end: Date };
 
@@ -35,7 +37,18 @@ export function hoursByDay(
   return { total };
 }
 
-// Each day's plan is the hours typed for it. Calendar blocks don't change it.
+// A day's plan: the larger of the hours typed and the hours on the Plan calendar, per
+// "<categoryId>:<date>". Nothing counts twice: calendar time inside the typed hours just gives
+// some of them a time, and calendar time beyond them raises the plan.
+export function mergePlans(typed: Record<string, number>, calendar: Record<string, number>) {
+  const plans: Record<string, number> = { ...typed };
+  for (const [key, hours] of Object.entries(calendar)) {
+    plans[key] = Math.max(plans[key] ?? 0, hours);
+  }
+  return plans;
+}
+
+// Each day's plan (typed hours, or merged with the calendar by mergePlans first).
 // Planned ahead: later days count their whole plan; today counts what's typed minus what's
 // already done; past days count none.
 export function combinePlans({

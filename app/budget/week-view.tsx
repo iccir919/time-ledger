@@ -7,6 +7,7 @@ import { doneSoFar } from "@/lib/plan-math";
 import { createClient } from "@/lib/supabase/server";
 import { getWeek, type Week } from "@/lib/week";
 import { loadTrackingStart } from "@/lib/tracking-start";
+import { loadCalendarPlans } from "@/lib/calendar-plans";
 import { loadWeekPlan } from "@/lib/week-plan";
 import { copyLastWeekGoals } from "./actions";
 import WeekTable, { type WeekTableGoal } from "./week-table";
@@ -24,7 +25,7 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
   const supabase = await createClient();
   const previousWeek = getWeek(timeZone, week.previousWeekStart);
 
-  const [groupsResult, goalsResult, previousGoalsResult, eventsResult, dayPlansResult, lastWeek, trackingStart] =
+  const [groupsResult, goalsResult, previousGoalsResult, eventsResult, dayPlansResult, lastWeek, trackingStart, calendar] =
     await Promise.all([
       supabase
         .from("category_groups")
@@ -50,6 +51,9 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
       loadWeekPlan(userId, timeZone, { week: previousWeek }),
       // Weeks before tracking started show as "not tracked" instead of 0h
       loadTrackingStart(timeZone),
+      // Hours on the Plan calendar per category per day: each day's plan is the larger of
+      // these and the hours typed
+      loadCalendarPlans(week),
     ]);
 
   for (const result of [groupsResult, goalsResult, previousGoalsResult, eventsResult, dayPlansResult]) {
@@ -109,7 +113,8 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
   const hasGoals = (goalsResult.data ?? []).length > 0;
   const showCopyLastWeek = !hasGoals && (previousGoalsResult.count ?? 0) > 0;
   // A first look: no goals and no hours typed, and nothing to copy from last week
-  const showHint = !hasGoals && !showCopyLastWeek && Object.keys(typed).length === 0;
+  const showHint =
+    !hasGoals && !showCopyLastWeek && Object.keys(typed).length === 0 && Object.keys(calendar).length === 0;
   const isTracked = (weekStart: string) => trackingStart !== null && weekStart >= trackingStart;
 
   // Day labels in the user's time zone, e.g. "Mon" and "30"
@@ -155,6 +160,7 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
         weekTracked={trackingStart === null || isTracked(week.weekStart)}
         actual={actual}
         typed={typed}
+        calendar={calendar}
         noGoalHidden={(await cookies()).get(NO_GOAL_COOKIE)?.value === "1"}
       />
 
