@@ -76,17 +76,30 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
   }
 
   const directions: Record<string, GoalDirection> = {};
+  const goalHours: Record<string, number> = {};
   for (const row of goalsResult.data) {
     directions[row.category_id] = directionOf(Number(row.goal), row.direction as GoalDirection);
+    goalHours[row.category_id] = Number(row.goal);
   }
 
-  // A row per category with a plan this day, in the usual category order. The plan is the larger
-  // of the hours typed and the category's time on the Plan calendar.
+  // For limits: the week's done time up to the end of this day, to show how far over it is
+  const weekStartMs = week.start.getTime();
+  const usedThroughDay: Record<string, number> = {};
+  for (const block of data.blocks) {
+    if (block.kind === "tracked" && block.categoryId && directions[block.categoryId] === "at_most") {
+      usedThroughDay[block.categoryId] =
+        (usedThroughDay[block.categoryId] ?? 0) +
+        hoursInside(block.startMs, doneUntil(block.startMs, block.endMs, now), weekStartMs, day.endMs);
+    }
+  }
+
+  // A row per category with a plan or done time this day, in the usual category order. The plan
+  // is the larger of the hours typed and the category's time on the Plan calendar.
   const typed = new Map(dayPlansResult.data.map((row) => [row.category_id, Number(row.planned_hours)]));
   const planOf = (categoryId: string) => Math.max(typed.get(categoryId) ?? 0, onCalendar[categoryId] ?? 0);
   const rows: DayPlanRow[] = data.groups
     .flatMap((group) => group.categories)
-    .filter((category) => planOf(category.id) > 0)
+    .filter((category) => planOf(category.id) > 0 || (done[category.id] ?? 0) > 0.005)
     .map((category) => ({
       id: category.id,
       name: category.name,
@@ -95,6 +108,10 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
       done: done[category.id] ?? 0,
       scheduled: scheduled[category.id] ?? 0,
       direction: directions[category.id] ?? "at_least",
+      over:
+        directions[category.id] === "at_most"
+          ? Math.max(0, (usedThroughDay[category.id] ?? 0) - (goalHours[category.id] ?? 0))
+          : 0,
     }));
 
   const nowMinutes = state === "today" ? data.nowMinutes : null;

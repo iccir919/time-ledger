@@ -18,8 +18,10 @@ export type DayPlanRow = {
   done: number;
   // Plan calendar hours still ahead this day (none on a past day), shown inside the bar
   scheduled: number;
-  // The week's goal direction: a limit's day shows "used" and "room"
+  // The week's goal direction
   direction: GoalDirection;
+  // For a limit: how far the week is past it, by the end of this day
+  over: number;
 };
 
 type DayPlanProps = {
@@ -94,7 +96,7 @@ export default function DayPlan({
 
       {rows.length === 0 ? (
         <p className="mt-3 text-sm text-stone-500">
-          No hours planned for this day.{" "}
+          Nothing planned or done this day.{" "}
           <Link href={weekHref} className="font-medium text-accent hover:underline">
             Plan them in Week
           </Link>
@@ -106,6 +108,22 @@ export default function DayPlan({
             <ul className="space-y-5">
           {section.rows.map((row) => {
             const isLimit = row.direction === "at_most";
+            // Done time without a plan this day (often a limit): just its hours, and how far over
+            // the week's limit is
+            if (row.plan === 0) {
+              return (
+                <li key={row.id} className="flex items-baseline justify-between gap-3">
+                  <span className="flex min-w-0 items-center gap-2 font-medium">
+                    <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
+                    <span className="truncate">{row.name}</span>
+                  </span>
+                  <span className="shrink-0 text-sm tabular-nums text-stone-500">
+                    <span className="font-semibold text-stone-900">{formatHours(row.done)}</span> done
+                    {row.over > EPSILON && <> · {formatHours(row.over)} over</>}
+                  </span>
+                </li>
+              );
+            }
             // Plan still ahead, how much of it is on the calendar, and how much has no time yet
             const ahead = Math.max(0, row.plan - row.done);
             const onCalendar = Math.min(row.scheduled, ahead);
