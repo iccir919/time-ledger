@@ -56,9 +56,10 @@ export default function PlanTopBar({ view, viewHrefs, title, todayHref, previous
       </div>
 
       {/* Today, the arrows, and the day, week or month shown */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-      <nav aria-label={navLabel} className="flex min-w-0 items-center gap-1">
-        <Link href={todayHref} className={`mr-1 sm:mr-2 ${buttonClasses("secondary", "sm")}`}>
+      {/* One row on phones too: the title gives way (truncates) before anything wraps */}
+      <div className="mt-4 flex items-center justify-between gap-2 sm:gap-3">
+        <nav aria-label={navLabel} className="flex min-w-0 items-center gap-1">
+        <Link href={todayHref} className={`mr-0.5 shrink-0 sm:mr-2 ${buttonClasses("secondary", "sm")}`}>
           Today
         </Link>
 
@@ -74,9 +75,9 @@ export default function PlanTopBar({ view, viewHrefs, title, todayHref, previous
           )
         )}
 
-        <span className="ml-1 truncate text-base font-medium sm:ml-2 sm:text-lg">{title}</span>
-      </nav>
-      {extra}
+        <span className="ml-0.5 min-w-0 truncate text-base font-medium sm:ml-2 sm:text-lg">{title}</span>
+        </nav>
+        {extra && <div className="shrink-0">{extra}</div>}
       </div>
     </>
   );

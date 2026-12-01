@@ -27,6 +27,19 @@ type BudgetPageProps = {
   }>;
 };
 
+// Small icons for Week's Plan | Calendar switch; phones show only these
+const planIcon = (
+  <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+    <path d="M3 4h10M3 8h10M3 12h6" />
+  </svg>
+);
+const calendarIcon = (
+  <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+    <rect x="2.5" y="3.5" width="11" height="10" rx="1.5" />
+    <path d="M2.5 6.5h11M5.5 2v2.5M10.5 2v2.5" />
+  </svg>
+);
+
 // Weeks go back as far as last week (tracking counts from there) and forward without limit
 const WEEK_RANGE = { weeksBack: 1, weeksAhead: Infinity };
 
@@ -171,10 +184,16 @@ function WeekPage({ userId, timeZone, requested, asCalendar }: ViewPageProps & {
           <Switch
             label="Show the week as"
             size="sm"
+            iconsOnPhones
             value={asCalendar ? "calendar" : "plan"}
             options={[
-              { key: "plan", label: "Plan", href: planHref("week", week.weekStart) },
-              { key: "calendar", label: "Calendar", href: `${planHref("week", week.weekStart)}&show=calendar` },
+              { key: "plan", label: "Plan", icon: planIcon, href: planHref("week", week.weekStart) },
+              {
+                key: "calendar",
+                label: "Calendar",
+                icon: calendarIcon,
+                href: `${planHref("week", week.weekStart)}&show=calendar`,
+              },
             ]}
           />
         }

@@ -26,10 +26,11 @@ type DayEventsProps = {
 // the event's title, and how it stands. The one going on now is highlighted.
 export default function DayEvents({ events, timeZone }: DayEventsProps) {
   const timeParts = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" });
-  // "10:15 to 11:00 AM", or "11:30 AM to 12:30 PM" when the two halves differ
+  // "9 to 10 AM", "10:15 to 11 AM", or "11:30 AM to 1 PM" when the two halves differ
+  const clock = (ms: number) => timeParts.format(ms).replace(":00", "");
   const range = (startMs: number, endMs: number) => {
-    const start = timeParts.format(startMs);
-    const end = timeParts.format(endMs);
+    const start = clock(startMs);
+    const end = clock(endMs);
     const startPeriod = start.slice(-2);
     return startPeriod === end.slice(-2) ? `${start.slice(0, -3)} to ${end}` : `${start} to ${end}`;
   };
@@ -54,18 +55,18 @@ export default function DayEvents({ events, timeZone }: DayEventsProps) {
         return (
           <li
             key={event.id}
-            className={`-mx-2 grid grid-cols-[7.25rem_0.625rem_minmax(0,1fr)_auto] items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm sm:grid-cols-[9rem_0.625rem_minmax(0,1fr)_auto] ${
+            className={`-mx-2 grid grid-cols-[8rem_0.625rem_minmax(0,1fr)_auto] items-center gap-2 sm:gap-2.5 rounded-lg px-2 py-1.5 text-sm sm:grid-cols-[9rem_0.625rem_minmax(0,1fr)_auto] ${
               isNow ? "bg-stone-100" : ""
             }`}
           >
-            <span className="text-xs tabular-nums text-stone-600 sm:text-sm">{range(event.startMs, event.endMs)}</span>
+            <span className="whitespace-nowrap text-xs tabular-nums text-stone-600 sm:text-sm">{range(event.startMs, event.endMs)}</span>
             <span
               aria-hidden="true"
               className="size-2.5 rounded-sm"
               style={event.status === "planned" ? calendarStyle(event.color) : { backgroundColor: event.color }}
             />
             <span className={`truncate ${isNow ? "font-medium" : ""}`}>{event.title}</span>
-            <span className={`text-xs tabular-nums ${isNow ? "font-semibold text-stone-900" : "text-stone-500"}`}>
+            <span className={`whitespace-nowrap text-xs tabular-nums ${isNow ? "font-semibold text-stone-900" : "text-stone-500"}`}>
               {statusText(event)}
             </span>
           </li>
