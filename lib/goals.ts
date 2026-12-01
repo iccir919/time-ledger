@@ -96,6 +96,3 @@ export function goalProgress(
 export function overLimits<T extends { goal: number; done: number; direction?: GoalDirection }>(rows: T[]) {
   return rows.filter((row) => directionOf(row.goal, row.direction) === "at_most" && row.done > row.goal);
 }
-// The cookie that remembers a hidden "No goal" group on the Week plan, for a year.
-// Kept here (not in the client table) so the server page can read it too.
-export const NO_GOAL_COOKIE = "no_goal_hidden";

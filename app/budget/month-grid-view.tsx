@@ -1,3 +1,4 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { stripeOf } from "@/components/goal-meter";
 import HourLines, { linesFor } from "@/components/hour-lines";
@@ -8,6 +9,8 @@ import { doneSoFar, hoursByDay, mergePlans } from "@/lib/plan-math";
 import { createClient } from "@/lib/supabase/server";
 import { loadTrackingStart } from "@/lib/tracking-start";
 import { getWeek, type MonthGrid, type Week } from "@/lib/week";
+import { cardFold, FOLD_COOKIE, parseFolds } from "@/lib/folds";
+import FoldCard from "./fold-card";
 import { planHref } from "./plan-top-bar";
 
 type MonthGridViewProps = {
@@ -28,6 +31,8 @@ const DAY_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 // A week belongs to the month its Thursday is in, so every week shows in exactly one month.
 export default async function MonthGridView({ timeZone, month }: MonthGridViewProps) {
   const supabase = await createClient();
+  // Phone cards folded before (remembered in a cookie)
+  const folded = parseFolds((await cookies()).get(FOLD_COOKIE)?.value);
 
   // The month's weeks: the grid's rows of 7 days whose Thursday is in this month
   const weeks: Week[] = [];
@@ -211,6 +216,35 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
     );
   };
 
+  // A folded phone card's bar: one small bar per tracked week. With a goal it fills as the
+  // goal gets done (gray for what's still planned); a limit gone over is striped; without
+  // a goal it's the week's hours against the row's busiest week.
+  const weekStrip = (row: (typeof rows)[number]) => {
+    const tracked = row.cells.filter((cell) => cell.state !== "untracked");
+    const busiest = Math.max(0, ...tracked.map((cell) => cell.done + cell.planned));
+    const percent = (hours: number, of: number) => `${of > 0 ? Math.min(100, (hours / of) * 100) : 0}%`;
+    return (
+      <span className="grid gap-1" style={{ gridTemplateColumns: `repeat(${tracked.length}, minmax(0, 1fr))` }} aria-hidden="true">
+        {tracked.map((cell, index) => {
+          const of = cell.goal ? cell.goal.goal : busiest;
+          const over = cell.goal?.isLimit && cell.done > cell.goal.goal + EPSILON;
+          return (
+            <span key={index} className="flex h-1.5 overflow-hidden rounded-full bg-stone-100">
+              {over ? (
+                <span className="w-full" style={{ background: stripeOf(row.category.color) }} />
+              ) : (
+                <>
+                  <span style={{ width: percent(cell.done, of), backgroundColor: row.category.color }} />
+                  <span className="bg-stone-300" style={{ width: percent(cell.planned, Math.max(0.01, of)) }} />
+                </>
+              )}
+            </span>
+          );
+        })}
+      </span>
+    );
+  };
+
   // Under a week's bars: one labelled line each (done, planned, the goal, anything past it),
   // with swatches that match the bars
   const weekText = (row: (typeof rows)[number], index: number, compact: boolean) => {
@@ -341,71 +375,79 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
           const untracked = columns.filter((column) => column.state === "untracked");
           const rangeLabel = new Intl.DateTimeFormat("en-US", { timeZone, month: "short", day: "numeric" });
           return (
-            <section key={row.category.id} className="rounded-2xl border border-stone-200 bg-white px-3.5 pb-1 pt-3.5">
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="flex min-w-0 items-center gap-2 text-base font-semibold">
+            <FoldCard
+              key={row.category.id}
+              foldKey={cardFold(row.category.id)}
+              folded={folded.includes(cardFold(row.category.id))}
+              title={
+                <>
                   <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.category.color }} />
                   <span className="truncate">{row.category.name}</span>
-                </span>
-                <span className="shrink-0 text-sm tabular-nums text-stone-500">
+                </>
+              }
+              numbers={
+                <>
                   <span className="font-semibold text-stone-900">{formatHours(row.done)}</span>
                   {row.planned > 0 && <> · +{formatHours(row.planned)} planned</>}
-                </span>
-              </div>
-
-              {untracked.length > 0 && (
-                <div className="mt-3 border-t border-stone-100 py-2.5 text-xs text-stone-400">
-                  {rangeLabel.format(untracked[0].week.start)} to{" "}
-                  {rangeLabel.format(untracked[untracked.length - 1].week.days[6].start)} · Not tracked
-                </div>
-              )}
-
-              {columns.map((column, index) => {
-                if (column.state === "untracked") {
-                  return null;
-                }
-                const cell = row.cells[index];
-                const past = cell.goal ? cell.done - cell.goal.goal : 0;
-                const note = [
-                  past > EPSILON && cell.goal!.isLimit ? `${formatHours(past)} over` : "",
-                  cell.planned > EPSILON ? `+${formatHours(cell.planned)} planned` : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ");
-                return (
-                  <div key={column.week.weekStart} className="border-t border-stone-100 py-3">
-                    <div className="flex items-baseline justify-between gap-3 text-sm">
-                      <Link
-                        href={column.href}
-                        className={`font-medium hover:underline ${column.state === "current" ? "text-sky-800" : ""}`}
-                      >
-                        Week of {column.label}
-                        {column.state === "current" && " · now"}
-                      </Link>
-                      <span className="tabular-nums">
-                        <span className="font-semibold">{formatHours(cell.done)}</span>
-                        {/* Named next to its number: "of 19h goal", "of 0h limit" */}
-                        {cell.goal && (
-                          <span className="text-stone-500">
-                            {" "}
-                            of {formatHours(cell.goal.goal)} {cell.goal.isLimit ? "limit" : "goal"}
-                          </span>
-                        )}
-                      </span>
-                    </div>
-                    <div className="mt-2">{bars(row, index, 44)}</div>
-                    <div className="mt-1 grid grid-cols-7 gap-[3px] text-center text-[10px] text-stone-400">
-                      {column.week.days.map((day, dayIndex) => (
-                        <Link key={day.date} href={`/budget?view=day&date=${day.date}`} aria-label={`Open ${day.date}`}>
-                          {DAY_LETTERS[dayIndex]}
-                        </Link>
-                      ))}
-                    </div>
-                    {note && <p className="mt-1.5 text-xs text-stone-500">{note}</p>}
+                </>
+              }
+              bar={weekStrip(row)}
+            >
+              <div className="-mb-2.5">
+                {untracked.length > 0 && (
+                  <div className="border-t border-stone-100 py-2.5 text-xs text-stone-400">
+                    {rangeLabel.format(untracked[0].week.start)} to{" "}
+                    {rangeLabel.format(untracked[untracked.length - 1].week.days[6].start)} · Not tracked
                   </div>
-                );
-              })}
-            </section>
+                )}
+
+                {columns.map((column, index) => {
+                  if (column.state === "untracked") {
+                    return null;
+                  }
+                  const cell = row.cells[index];
+                  const past = cell.goal ? cell.done - cell.goal.goal : 0;
+                  const note = [
+                    past > EPSILON && cell.goal!.isLimit ? `${formatHours(past)} over` : "",
+                    cell.planned > EPSILON ? `+${formatHours(cell.planned)} planned` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
+                  return (
+                    <div key={column.week.weekStart} className="border-t border-stone-100 py-3">
+                      <div className="flex items-baseline justify-between gap-3 text-sm">
+                        <Link
+                          href={column.href}
+                          className={`font-medium hover:underline ${column.state === "current" ? "text-sky-800" : ""}`}
+                        >
+                          Week of {column.label}
+                          {column.state === "current" && " · now"}
+                        </Link>
+                        <span className="tabular-nums">
+                          <span className="font-semibold">{formatHours(cell.done)}</span>
+                          {/* Named next to its number: "of 19h goal", "of 0h limit" */}
+                          {cell.goal && (
+                            <span className="text-stone-500">
+                              {" "}
+                              of {formatHours(cell.goal.goal)} {cell.goal.isLimit ? "limit" : "goal"}
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      <div className="mt-2">{bars(row, index, 44)}</div>
+                      <div className="mt-1 grid grid-cols-7 gap-[3px] text-center text-[10px] text-stone-400">
+                        {column.week.days.map((day, dayIndex) => (
+                          <Link key={day.date} href={`/budget?view=day&date=${day.date}`} aria-label={`Open ${day.date}`}>
+                            {DAY_LETTERS[dayIndex]}
+                          </Link>
+                        ))}
+                      </div>
+                      {note && <p className="mt-1.5 text-xs text-stone-500">{note}</p>}
+                    </div>
+                  );
+                })}
+              </div>
+            </FoldCard>
           );
         })}
       </div>
