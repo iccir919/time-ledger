@@ -77,7 +77,9 @@ export async function setCalendarTracked(
   return {};
 }
 
-// Pick (or clear, with null) the category a tracked calendar's events get automatically
+// Pick (or clear, with null) the category a tracked calendar's events get automatically.
+// Picking one also sorts that calendar's events still waiting in the Inbox, so checking a
+// calendar and giving it a category leaves nothing to sort. Events already sorted keep theirs.
 export async function setDefaultCategory(calendarId: string, categoryId: string | null): Promise<SaveResult> {
   const supabase = await createClient();
 
@@ -85,13 +87,28 @@ export async function setDefaultCategory(calendarId: string, categoryId: string 
     return { error: "This calendar belongs to Time Register." };
   }
 
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("tracked_calendars")
     .update({ default_category_id: categoryId })
-    .eq("google_calendar_id", calendarId);
+    .eq("google_calendar_id", calendarId)
+    .select("id");
 
   if (error) {
     return { error: error.message };
+  }
+
+  if (categoryId && updated.length > 0) {
+    const { error: eventsError } = await supabase
+      .from("events")
+      .update({ category_id: categoryId })
+      .in(
+        "tracked_calendar_id",
+        updated.map((row) => row.id)
+      )
+      .is("category_id", null);
+    if (eventsError) {
+      return { error: eventsError.message };
+    }
   }
 
   revalidateEverywhere();

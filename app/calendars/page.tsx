@@ -133,8 +133,10 @@ export default async function CalendarsPage({ searchParams }: CalendarsPageProps
         <section className="mt-8">
           <h2 className="font-semibold">Your calendars</h2>
           <p className="mt-1 text-sm leading-relaxed text-stone-600">
-            Check the ones that count toward your time. A default category sorts that calendar&apos;s
-            events automatically. Changes save as you go.
+            Check the ones that count toward your time. A newly checked calendar brings in its
+            events from last week on, and unchecking one just hides it, so nothing is lost. A
+            default category sorts that calendar&apos;s events automatically, including any waiting in
+            the Inbox. Changes save as you go.
           </p>
           <CalendarList calendars={rows} groups={groupsResult.data} />
         </section>
