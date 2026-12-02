@@ -27,9 +27,6 @@ export type DayPlanRow = {
   direction: GoalDirection;
   // For a limit: how far the week is past it, by the end of this day
   over: number;
-  // For a goal: the week's goal and how much of it is still to do; null without one
-  weekGoal: number | null;
-  weekLeft: number | null;
 };
 
 type OtherCategory = { id: string; name: string; color: string };
@@ -119,8 +116,6 @@ export default function DayPlan({
       scheduled: 0,
       direction: "at_least",
       over: 0,
-      weekGoal: null,
-      weekLeft: null,
     }));
   const allRows = [...rows, ...addedRows];
   const stillOther = others.filter((category) => !allRows.some((row) => row.id === category.id));
@@ -208,19 +203,19 @@ export default function DayPlan({
   };
 
   // A goal (or a category without one) today or later: the plan to change with − and +, the
-  // bar, then what's done, what the week still needs, and a way to give the rest a time
+  // bar, then what's done and still to go today, and a way to give the rest a time
   const editableRow = (row: DayPlanRow) => {
     const plan = planOf(row);
     const ahead = Math.max(0, plan - row.done);
     const onCalendar = Math.min(row.scheduled, ahead);
     const unscheduled = Math.max(0, ahead - onCalendar);
-    const weekText =
-      row.weekGoal !== null && row.weekLeft !== null
-        ? `week goal ${formatHours(row.weekGoal)}, ${
-            row.weekLeft > EPSILON ? `${formatHours(row.weekLeft)} left` : "met"
-          }`
-        : null;
-    const doneText = plan === 0 && row.done <= EPSILON ? "Nothing planned" : `${formatHours(row.done)} done`;
+    // About this day only: "1h done · 2h to go", "3h done · plan met", or "Nothing planned"
+    const dayText =
+      plan === 0
+        ? row.done > EPSILON
+          ? `${formatHours(row.done)} done`
+          : "Nothing planned"
+        : `${formatHours(row.done)} done · ${ahead > EPSILON ? `${formatHours(ahead)} to go` : "plan met"}`;
 
     return (
       <li key={row.id}>
@@ -270,10 +265,7 @@ export default function DayPlan({
         )}
 
         <div className="mt-1.5 flex min-h-7 items-center justify-between gap-3 text-xs text-stone-500">
-          <span className="tabular-nums">
-            {doneText}
-            {weekText && <> · {weekText}</>}
-          </span>
+          <span className="tabular-nums">{dayText}</span>
           {unscheduled > EPSILON && canPlan && (
             <button
               type="button"

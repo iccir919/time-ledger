@@ -82,19 +82,15 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
     goalHours[row.category_id] = Number(row.goal);
   }
 
-  // The week's done time per category: up to the end of this day (for how far over a limit is),
-  // and so far (for how much of a goal is left)
+  // For limits: the week's done time up to the end of this day, to show how far over it is
   const weekStartMs = week.start.getTime();
   const usedThroughDay: Record<string, number> = {};
-  const weekDone: Record<string, number> = {};
   for (const block of data.blocks) {
-    if (block.kind !== "tracked" || !block.categoryId) {
-      continue;
+    if (block.kind === "tracked" && block.categoryId && directions[block.categoryId] === "at_most") {
+      usedThroughDay[block.categoryId] =
+        (usedThroughDay[block.categoryId] ?? 0) +
+        hoursInside(block.startMs, doneUntil(block.startMs, block.endMs, now), weekStartMs, day.endMs);
     }
-    const doneEnd = doneUntil(block.startMs, block.endMs, now);
-    usedThroughDay[block.categoryId] =
-      (usedThroughDay[block.categoryId] ?? 0) + hoursInside(block.startMs, doneEnd, weekStartMs, day.endMs);
-    weekDone[block.categoryId] = (weekDone[block.categoryId] ?? 0) + hoursInside(block.startMs, doneEnd, weekStartMs, week.end.getTime());
   }
 
   // A row per category with a plan or done time this day, in the usual category order. Today
@@ -118,8 +114,6 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
       done: done[category.id] ?? 0,
       scheduled: scheduled[category.id] ?? 0,
       direction: directions[category.id] ?? "at_least",
-      weekGoal: isGoal(category.id) ? goalHours[category.id] : null,
-      weekLeft: isGoal(category.id) ? Math.max(0, goalHours[category.id] - (weekDone[category.id] ?? 0)) : null,
       over:
         directions[category.id] === "at_most"
           ? Math.max(0, (usedThroughDay[category.id] ?? 0) - (goalHours[category.id] ?? 0))

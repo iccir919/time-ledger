@@ -16,9 +16,10 @@ export type ColoredCategoryGroup = {
 // Clicking an empty spot opens a popup to add a plan block there;
 // clicking a plan block opens the same popup to edit or delete it.
 
-const HOUR_HEIGHT = 32; // pixels per hour
+// Tall enough that a 15-minute block (12px) fits one line of text, like Google Calendar
+const HOUR_HEIGHT = 48; // pixels per hour
 const DAY_HEIGHT = HOUR_HEIGHT * 24;
-const MIN_BLOCK_HEIGHT = 14; // so very short events stay visible
+const MIN_BLOCK_HEIGHT = 12; // so very short events stay visible (a 15-minute block's height)
 
 export type CalendarBlock = {
   id: string;
@@ -101,15 +102,19 @@ function layoutDay(blocks: CalendarBlock[], day: CalendarDay): PlacedBlock[] {
     }))
     .sort((a, b) => a.startMs - b.startMs || b.endMs - a.endMs);
 
-  // Each block takes the first column that's free when it starts
+  // Each block takes the first column that's free when it starts. Blocks are drawn at their
+  // real length, so only one under 15 minutes (drawn at 15) can reach past its end time: it
+  // counts as ending where it's drawn, so the next block isn't placed on top of it.
+  const MIN_BLOCK_MS = (MIN_BLOCK_HEIGHT / HOUR_HEIGHT) * 3_600_000;
   const columnEnds: number[] = [];
   const placed = pieces.map((piece) => {
+    const drawnEnd = piece.startMs + Math.max(piece.endMs - piece.startMs, MIN_BLOCK_MS);
     let column = columnEnds.findIndex((end) => end <= piece.startMs);
     if (column === -1) {
       column = columnEnds.length;
-      columnEnds.push(piece.endMs);
+      columnEnds.push(drawnEnd);
     } else {
-      columnEnds[column] = piece.endMs;
+      columnEnds[column] = drawnEnd;
     }
 
     return {
@@ -147,7 +152,8 @@ function hourLabel(hour: number) {
   return `${twelveHour} ${suffix}`;
 }
 
-// Blocks at least this tall have room for a second line with their times
+// Blocks at least this tall have room for a second line with their times. Shorter ones
+// (under about 30 minutes) get one line instead: "Coding, 2 PM".
 const TIME_LINE_MIN_HEIGHT = 26;
 
 type LaneProps = {
@@ -156,6 +162,8 @@ type LaneProps = {
   side: "left" | "right" | "full";
   // Formats a block's times, e.g. "9:00 – 10:30 AM"
   timeRange: (startMs: number, endMs: number) => string;
+  // Formats a start time short, e.g. "2 PM" or "2:15 PM", for one-line blocks
+  startTime: (ms: number) => string;
   // Called when a block with a draft is clicked; leave out to make blocks read-only
   onEdit?: (draft: BlockDraft) => void;
   // Called when a block with details (an event from another calendar) is clicked
@@ -164,7 +172,7 @@ type LaneProps = {
 
 // One half of a day column: plan blocks left, tracked events right. Without a Plan
 // calendar, tracked events take the whole column.
-function Lane({ blocks, side, timeRange, onEdit, onDetails }: LaneProps) {
+function Lane({ blocks, side, timeRange, startTime, onEdit, onDetails }: LaneProps) {
   const position = {
     left: "left-0.5 right-1/2 pr-px",
     right: "left-1/2 right-0.5 pl-px",
@@ -191,7 +199,7 @@ function Lane({ blocks, side, timeRange, onEdit, onDetails }: LaneProps) {
             data-block
             title={`${block.title}, ${times}`}
             onClick={handleClick}
-            className={`absolute overflow-hidden rounded px-1 py-0.5 text-[10px] leading-tight ${handleClick ? "cursor-pointer hover:brightness-95" : "cursor-default"}`}
+            className={`absolute overflow-hidden rounded px-1 text-[10px] leading-tight ${block.height >= TIME_LINE_MIN_HEIGHT ? "py-0.5" : ""} ${handleClick ? "cursor-pointer hover:brightness-95" : "cursor-default"}`}
             style={{
               top: block.top,
               height: block.height,
@@ -203,8 +211,17 @@ function Lane({ blocks, side, timeRange, onEdit, onDetails }: LaneProps) {
               color: isPlan ? "#292524" : "#ffffff",
             }}
           >
-            <div className="truncate font-medium">{block.title}</div>
-            {block.height >= TIME_LINE_MIN_HEIGHT && <div className="truncate opacity-75">{times}</div>}
+            {block.height >= TIME_LINE_MIN_HEIGHT ? (
+              <>
+                <div className="truncate font-medium">{block.title}</div>
+                <div className="truncate opacity-75">{times}</div>
+              </>
+            ) : (
+              <div className="-mt-px truncate leading-[11px]">
+                <span className="font-medium">{block.title}</span>
+                <span className="opacity-75">, {startTime(block.originalStartMs)}</span>
+              </div>
+            )}
           </div>
         );
       })}
@@ -242,6 +259,9 @@ export default function WeekCalendar({
   // browser don't always agree on them, which breaks hydration
   const timeRange = (startMs: number, endMs: number) =>
     timeFormat.formatRange(startMs, endMs).replace(/[\u2009\u202f]/g, " ");
+  // "2 PM", "2:15 PM"
+  const startTime = (ms: number) =>
+    timeFormat.format(ms).replace(/[\u2009\u202f]/g, " ").replace(":00", "");
 
   // Phones show 3 days; wider screens show all 7. A single day (the dashboard) is one column.
   // Tapping a day in the strip above shows it with a day on each side (kept inside the week).
@@ -409,6 +429,7 @@ export default function WeekCalendar({
                     blocks={layoutDay(planBlocks, day)}
                     side="left"
                     timeRange={timeRange}
+                    startTime={startTime}
                     onEdit={canAddBlocks ? setDraft : undefined}
                   />
                 )}
@@ -416,6 +437,7 @@ export default function WeekCalendar({
                   blocks={layoutDay(trackedBlocks, day)}
                   side={showPlanLane ? "right" : "full"}
                   timeRange={timeRange}
+                  startTime={startTime}
                   // Time logged in the app opens the edit popup; events from other calendars
                   // open the read-only details window
                   onEdit={canLog ? setDraft : undefined}
