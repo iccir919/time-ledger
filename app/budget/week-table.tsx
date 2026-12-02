@@ -208,12 +208,25 @@ export default function WeekTable({
     return { category, goal, direction, cells, done, ahead, scheduled, missed, hasHours, dayScale };
   });
   type Row = (typeof rows)[number];
+
+  // No goal: categories with hours this week (done, typed or on the calendar) first, then the
+  // rest, each in the usual order. Read from what the server sent, not what's being typed, so
+  // a row doesn't jump away while you edit it; it moves after the save comes back.
+  const withHours = new Set(
+    Object.entries({ ...actual, ...typed, ...calendar })
+      .filter(([key]) => (actual[key] ?? 0) > 0 || (typed[key] ?? 0) > 0 || (calendar[key] ?? 0) > 0)
+      .map(([key]) => key.split(":")[0])
+  );
+  const noGoalOrder = (list: Row[]) => [
+    ...list.filter((row) => withHours.has(row.category.id)),
+    ...list.filter((row) => !withHours.has(row.category.id)),
+  ];
   type Cell = Row["cells"][number];
 
   const groups = [
     { key: "goals", title: "Goals", rows: rows.filter((row) => row.goal?.direction === "at_least") },
     { key: "limits", title: "Limits", rows: rows.filter((row) => row.goal?.direction === "at_most") },
-    { key: "none", title: "No goal", rows: rows.filter((row) => !row.goal) },
+    { key: "none", title: "No goal", rows: noGoalOrder(rows.filter((row) => !row.goal)) },
   ].filter((group) => group.rows.length > 0);
 
   // Sections start open; folding one is remembered in a cookie, so the server draws it the

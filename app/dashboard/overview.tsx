@@ -202,7 +202,12 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
         }
       }
       if (endMs > doneEnd) {
-        stripBlocks.push({ ...base, startMs: Math.max(startMs, doneEnd), endMs, ahead: true });
+        const aheadStart = Math.max(startMs, doneEnd);
+        stripBlocks.push({ ...base, startMs: aheadStart, endMs, ahead: true });
+        // The part still ahead is on the calendar too, so the row's bar shows it outlined
+        if (block.categoryId) {
+          scheduledToday.set(block.categoryId, (scheduledToday.get(block.categoryId) ?? 0) + (endMs - aheadStart) / HOUR_MS);
+        }
       }
       dayEvents.push({
         ...base,
@@ -230,7 +235,12 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
     )
     .map((category) => ({
       ...category,
-      plan: plans[`${category.id}:${week.today}`] ?? 0,
+      // At least what's done plus what's still ahead on the calendar today (Plan calendar blocks
+      // and events from your other calendars), so the bar's tick never sits inside that time
+      plan: Math.max(
+        plans[`${category.id}:${week.today}`] ?? 0,
+        (actual[`${category.id}:${week.today}`] ?? 0) + (scheduledToday.get(category.id) ?? 0)
+      ),
       done: actual[`${category.id}:${week.today}`] ?? 0,
       scheduled: scheduledToday.get(category.id) ?? 0,
       isLimit: limitIds.has(category.id),
@@ -244,8 +254,8 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
     todayDay.startMs,
     todayDay.endMs
   );
-  // The day's plan, all categories added up
-  const plannedToday = categories.reduce((sum, category) => sum + (plans[`${category.id}:${week.today}`] ?? 0), 0);
+  // The day's plan, all categories added up (the same numbers as the rows)
+  const plannedToday = todayRows.reduce((sum, row) => sum + row.plan, 0);
 
   // Needs attention: only things you can act on
   const weekStillOpen = week.days[week.days.length - 1].date >= week.today;
