@@ -82,32 +82,44 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
     goalHours[row.category_id] = Number(row.goal);
   }
 
-  // For limits: the week's done time up to the end of this day, to show how far over it is
+  // The week's done time per category: up to the end of this day (for how far over a limit is),
+  // and so far (for how much of a goal is left)
   const weekStartMs = week.start.getTime();
   const usedThroughDay: Record<string, number> = {};
+  const weekDone: Record<string, number> = {};
   for (const block of data.blocks) {
-    if (block.kind === "tracked" && block.categoryId && directions[block.categoryId] === "at_most") {
-      usedThroughDay[block.categoryId] =
-        (usedThroughDay[block.categoryId] ?? 0) +
-        hoursInside(block.startMs, doneUntil(block.startMs, block.endMs, now), weekStartMs, day.endMs);
+    if (block.kind !== "tracked" || !block.categoryId) {
+      continue;
     }
+    const doneEnd = doneUntil(block.startMs, block.endMs, now);
+    usedThroughDay[block.categoryId] =
+      (usedThroughDay[block.categoryId] ?? 0) + hoursInside(block.startMs, doneEnd, weekStartMs, day.endMs);
+    weekDone[block.categoryId] = (weekDone[block.categoryId] ?? 0) + hoursInside(block.startMs, doneEnd, weekStartMs, week.end.getTime());
   }
 
-  // A row per category with a plan or done time this day, in the usual category order. The plan
-  // is the larger of the hours typed and the category's time on the Plan calendar.
+  // A row per category with a plan or done time this day, in the usual category order. Today
+  // and later, every weekly goal gets a row too, so it can be planned. The plan is the larger
+  // of the hours typed and the category's time on the Plan calendar.
   const typed = new Map(dayPlansResult.data.map((row) => [row.category_id, Number(row.planned_hours)]));
   const planOf = (categoryId: string) => Math.max(typed.get(categoryId) ?? 0, onCalendar[categoryId] ?? 0);
-  const rows: DayPlanRow[] = data.groups
-    .flatMap((group) => group.categories)
-    .filter((category) => planOf(category.id) > 0 || (done[category.id] ?? 0) > 0.005)
+  const isGoal = (categoryId: string) => directions[categoryId] === "at_least" && (goalHours[categoryId] ?? 0) > 0;
+  const categories = data.groups.flatMap((group) => group.categories);
+  const shown = (categoryId: string) =>
+    planOf(categoryId) > 0 || (done[categoryId] ?? 0) > 0.005 || (state !== "past" && isGoal(categoryId));
+  const rows: DayPlanRow[] = categories
+    .filter((category) => shown(category.id))
     .map((category) => ({
       id: category.id,
       name: category.name,
       color: category.color,
       plan: planOf(category.id),
+      typed: typed.get(category.id) ?? 0,
+      calendar: onCalendar[category.id] ?? 0,
       done: done[category.id] ?? 0,
       scheduled: scheduled[category.id] ?? 0,
       direction: directions[category.id] ?? "at_least",
+      weekGoal: isGoal(category.id) ? goalHours[category.id] : null,
+      weekLeft: isGoal(category.id) ? Math.max(0, goalHours[category.id] - (weekDone[category.id] ?? 0)) : null,
       over:
         directions[category.id] === "at_most"
           ? Math.max(0, (usedThroughDay[category.id] ?? 0) - (goalHours[category.id] ?? 0))
@@ -151,6 +163,10 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
             date={day.date}
             state={state}
             rows={rows}
+            // Categories without a goal or limit that aren't listed, for "Plan another category"
+            others={categories
+              .filter((category) => !shown(category.id) && !directions[category.id])
+              .map((category) => ({ id: category.id, name: category.name, color: category.color }))}
             weekHref={planHref("week", day.date)}
             days={data.days.map((candidate) => ({ date: candidate.date, label: candidate.label }))}
             groups={data.groups}
