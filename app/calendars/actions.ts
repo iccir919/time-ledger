@@ -38,9 +38,10 @@ function revalidateEverywhere() {
 
 export type SaveResult = { error?: string };
 
-// Check or uncheck one of the user's calendars. Checking starts tracking it from the start of
-// this week (its events come in on the next sync, which this makes happen right away).
-// Unchecking stops tracking it, and its saved events go with it.
+// Check or uncheck one of the user's calendars, like Google Calendar's checkboxes. Unchecking
+// hides it: its saved events stay (and keep syncing) but stop counting anywhere. Checking it
+// again brings them back, with its default category. A calendar checked for the first time
+// syncs from the account's tracking start, like the others.
 export async function setCalendarTracked(
   calendarId: string,
   name: string,
@@ -53,11 +54,11 @@ export async function setCalendarTracked(
   }
 
   const { error } = tracked
-    ? // Only these two columns, so a saved default category is kept
+    ? // Only these columns, so a saved default category is kept
       await supabase
         .from("tracked_calendars")
-        .upsert({ google_calendar_id: calendarId, name }, { onConflict: "user_id,google_calendar_id" })
-    : await supabase.from("tracked_calendars").delete().eq("google_calendar_id", calendarId);
+        .upsert({ google_calendar_id: calendarId, name, hidden: false }, { onConflict: "user_id,google_calendar_id" })
+    : await supabase.from("tracked_calendars").update({ hidden: true }).eq("google_calendar_id", calendarId);
 
   if (error) {
     return { error: error.message };

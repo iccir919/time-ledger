@@ -51,7 +51,7 @@ export default async function CalendarsPage({ searchParams }: CalendarsPageProps
   // Load Google calendars, saved choices, categories, and settings at the same time
   const [calendars, trackedResult, groupsResult, settingsResult] = await Promise.all([
     listGoogleCalendars(accessToken),
-    supabase.from("tracked_calendars").select("google_calendar_id, name, default_category_id"),
+    supabase.from("tracked_calendars").select("google_calendar_id, name, default_category_id, hidden"),
     supabase
       .from("category_groups")
       .select("id, name, categories(id, name)")
@@ -70,7 +70,10 @@ export default async function CalendarsPage({ searchParams }: CalendarsPageProps
     throw new Error(settingsResult.error.message);
   }
 
-  const tracked = new Map(trackedResult.data.map((row) => [row.google_calendar_id, row.default_category_id]));
+  // Checked calendars. Unchecked ones keep their row (hidden), so checking them again brings
+  // back their events and default category.
+  const shownRows = trackedResult.data.filter((row) => !row.hidden);
+  const tracked = new Map(shownRows.map((row) => [row.google_calendar_id, row.default_category_id]));
   const inGoogle = (id: string | null) => calendars.find((calendar) => calendar.id === id) ?? null;
   const nameOf = (calendar: GoogleCalendar) => calendar.summaryOverride ?? calendar.summary;
 
@@ -102,7 +105,7 @@ export default async function CalendarsPage({ searchParams }: CalendarsPageProps
         defaultCategoryId: tracked.get(calendar.id) ?? null,
         missing: false,
       })),
-    ...trackedResult.data
+    ...shownRows
       .filter(
         (row) =>
           !inGoogle(row.google_calendar_id) &&

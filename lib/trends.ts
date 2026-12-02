@@ -112,7 +112,13 @@ export async function loadTrends(timeZone: string, requestedRange?: string): Pro
 
   // Where history starts: the earliest tracked event or goal
   const [firstEventResult, firstGoalResult, groupsResult] = await Promise.all([
-    supabase.from("events").select("start_at").order("start_at").limit(1).maybeSingle(),
+    supabase
+      .from("events")
+      .select("start_at, tracked_calendars!inner(hidden)")
+      .eq("tracked_calendars.hidden", false)
+      .order("start_at")
+      .limit(1)
+      .maybeSingle(),
     supabase.from("weekly_budgets").select("week_start").order("week_start").limit(1).maybeSingle(),
     supabase
       .from("category_groups")
@@ -197,7 +203,8 @@ export async function loadTrends(timeZone: string, requestedRange?: string): Pro
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error } = await supabase
       .from("events")
-      .select("category_id, title, start_at, end_at")
+      .select("category_id, title, start_at, end_at, tracked_calendars!inner(hidden)")
+      .eq("tracked_calendars.hidden", false)
       .lt("start_at", rangeEnd.toISOString())
       .gt("end_at", rangeStart.toISOString())
       .order("id")

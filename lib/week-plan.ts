@@ -29,7 +29,8 @@ export async function loadWeekPlan(
     supabase.from("category_groups").select("categories(id)"),
     supabase
       .from("events")
-      .select("category_id, start_at, end_at")
+      .select("category_id, start_at, end_at, tracked_calendars!inner(hidden)")
+      .eq("tracked_calendars.hidden", false)
       .lt("start_at", week.end.toISOString())
       .gt("end_at", week.start.toISOString()),
     supabase

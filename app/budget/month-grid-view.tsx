@@ -64,7 +64,8 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
       ),
     supabase
       .from("events")
-      .select("category_id, start_at, end_at")
+      .select("category_id, start_at, end_at, tracked_calendars!inner(hidden)")
+      .eq("tracked_calendars.hidden", false)
       .lt("start_at", rangeEnd.toISOString())
       .gt("end_at", rangeStart.toISOString()),
     supabase

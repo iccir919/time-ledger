@@ -34,7 +34,8 @@ export default async function AppHeader({ email }: AppHeaderProps) {
   const supabase = await createClient();
   const { count } = await supabase
     .from("events")
-    .select("id", { count: "exact", head: true })
+    .select("id, tracked_calendars!inner(hidden)", { count: "exact", head: true })
+    .eq("tracked_calendars.hidden", false)
     .is("category_id", null);
   const toSort = count ?? 0;
 

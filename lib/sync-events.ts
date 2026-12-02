@@ -48,9 +48,11 @@ export type SyncResult =
   | { status: "reconnect" }
   | { status: "ok"; timeZone: string; week: ReturnType<typeof getCurrentWeek> };
 
-// Sync once. Each calendar counts from the start of the week it began being tracked,
-// never before (like YNAB, history starts when you do). Within that, it syncs last week
-// and this week, all calendars at the same time. Only rows that changed are written.
+// Sync once. Every calendar counts from the account's tracking start: the Monday of the week
+// the first calendar was tracked, never before (like YNAB, history starts when you do). A
+// calendar added later still fills in from there. Within that, it syncs last week and this
+// week, all calendars at the same time, hidden ones too (so checking one again brings its
+// events straight back). Only rows that changed are written.
 async function syncOnce(userId: string, forceRefresh: boolean): Promise<SyncOutcome> {
   const accessToken = await getGoogleAccessToken(userId, { forceRefresh });
   if (!accessToken) {
@@ -81,8 +83,12 @@ async function syncOnce(userId: string, forceRefresh: boolean): Promise<SyncOutc
     return id && categoryIds.has(id) ? id : null;
   };
 
-  async function syncCalendar(calendar: NonNullable<typeof calendarsResult.data>[number]) {    // The Monday of the week tracking started, in the user's time zone
-    const trackingStart = startOfWeek(new TZDate(Date.parse(calendar.created_at), timeZone), { weekStartsOn: 1 });
+  // The Monday of the week the first calendar was tracked, in the user's time zone (the same
+  // date loadTrackingStart gives the pages). With no calendars, nothing below runs.
+  const firstTracked = Math.min(...calendarsResult.data.map((calendar) => Date.parse(calendar.created_at)));
+  const trackingStart = startOfWeek(new TZDate(firstTracked, timeZone), { weekStartsOn: 1 });
+
+  async function syncCalendar(calendar: NonNullable<typeof calendarsResult.data>[number]) {
     const from = trackingStart > lastWeekStart ? trackingStart : lastWeekStart;
     let changed = false;
 

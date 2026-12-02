@@ -36,10 +36,11 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
       .eq("week_start", week.nextWeekStart),
     supabase
       .from("events")
-      .select("category_id, start_at, end_at")
+      .select("category_id, start_at, end_at, tracked_calendars!inner(hidden)")
+      .eq("tracked_calendars.hidden", false)
       .lt("start_at", week.end.toISOString())
       .gt("end_at", week.start.toISOString()),
-    supabase.from("tracked_calendars").select("id", { count: "exact", head: true }),
+    supabase.from("tracked_calendars").select("id", { count: "exact", head: true }).eq("hidden", false),
     supabase
       .from("daily_plans")
       .select("category_id, plan_date, planned_hours")

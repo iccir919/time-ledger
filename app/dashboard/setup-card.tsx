@@ -39,7 +39,7 @@ export async function loadSetupSteps() {
   const week = getWeek(settings?.time_zone ?? "UTC");
   const [categoriesResult, calendarsResult, goalsResult] = await Promise.all([
     supabase.from("categories").select("id", { count: "exact", head: true }),
-    supabase.from("tracked_calendars").select("name, default_category_id"),
+    supabase.from("tracked_calendars").select("name, default_category_id").eq("hidden", false),
     supabase.from("weekly_budgets").select("id", { count: "exact", head: true }).eq("week_start", week.weekStart),
   ]);
 

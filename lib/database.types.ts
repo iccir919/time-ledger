@@ -133,14 +133,14 @@ isOneToOne: false
                   ]
                 },"tracked_calendars": {
                   Row: {
-                    "created_at": string,"default_category_id": string | null,"google_calendar_id": string,"id": string,"name": string,"user_id": string
+                    "created_at": string,"default_category_id": string | null,"google_calendar_id": string,"hidden": boolean,"id": string,"name": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"default_category_id"?: string | null,"google_calendar_id": string,"id"?: string,"name": string,"user_id"?: string
+                    "created_at"?: string,"default_category_id"?: string | null,"google_calendar_id": string,"hidden"?: boolean,"id"?: string,"name": string,"user_id"?: string
                   }
                   Update: {
-                    "created_at"?: string,"default_category_id"?: string | null,"google_calendar_id"?: string,"id"?: string,"name"?: string,"user_id"?: string
+                    "created_at"?: string,"default_category_id"?: string | null,"google_calendar_id"?: string,"hidden"?: boolean,"id"?: string,"name"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {

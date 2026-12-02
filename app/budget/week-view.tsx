@@ -40,7 +40,9 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
         .eq("week_start", week.previousWeekStart),
       supabase
         .from("events")
-        .select("category_id, start_at, end_at")
+        // Only events from calendars that aren't hidden
+        .select("category_id, start_at, end_at, tracked_calendars!inner(hidden)")
+        .eq("tracked_calendars.hidden", false)
         .lt("start_at", week.end.toISOString())
         .gt("end_at", week.start.toISOString()),
       supabase

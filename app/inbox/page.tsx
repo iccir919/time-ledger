@@ -69,7 +69,8 @@ async function InboxList({ timeZone }: { timeZone: string }) {
   const [eventsResult, groupsResult, allEventsResult] = await Promise.all([
     supabase
       .from("events")
-      .select("id, title, start_at, end_at, calendar:tracked_calendars(name)")
+      .select("id, title, start_at, end_at, calendar:tracked_calendars!inner(name, hidden)")
+      .eq("calendar.hidden", false)
       .is("category_id", null)
       .order("start_at", { ascending: false })
       .limit(MAX_EVENTS),
@@ -79,7 +80,10 @@ async function InboxList({ timeZone }: { timeZone: string }) {
       .order("sort_order")
       .order("sort_order", { referencedTable: "categories" }),
     // Whether there are any events at all, sorted or not
-    supabase.from("events").select("id", { count: "exact", head: true }),
+    supabase
+      .from("events")
+      .select("id, tracked_calendars!inner(hidden)", { count: "exact", head: true })
+      .eq("tracked_calendars.hidden", false),
   ]);
 
   if (eventsResult.error) {
