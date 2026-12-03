@@ -165,12 +165,6 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
               .filter((category) => !shown(category.id) && !directions[category.id])
               .map((category) => ({ id: category.id, name: category.name, color: category.color }))}
             weekHref={planHref("week", day.date)}
-            days={data.days.map((candidate) => ({ date: candidate.date, label: candidate.label }))}
-            groups={data.groups}
-            timeZone={timeZone}
-            canPlan={data.hasPlanCalendar}
-            canLog={data.hasLogCalendar}
-            nowMinutes={nowMinutes}
           />
           {uncategorizedHours > 0 && (
             <p className="mt-3 px-1 text-sm text-stone-600">

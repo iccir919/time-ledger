@@ -549,16 +549,21 @@ export default function WeekCalendar({
               />
             </div>
             {!confirmed && (
-              <button
-                type="button"
-                onClick={() => {
-                  setDraft(confirming.draft);
-                  setConfirming(null);
-                }}
-                className="mt-3 text-xs text-stone-500 hover:text-stone-800 hover:underline"
-              >
-                Edit the Plan block instead
-              </button>
+              <div className="mt-4 border-t border-stone-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraft(confirming.draft);
+                    setConfirming(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 -ml-1.5 text-sm font-medium text-stone-600 hover:bg-stone-50 hover:text-stone-900"
+                >
+                  <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M10.5 2.5l3 3L6 13H3v-3z" />
+                  </svg>
+                  Edit Plan block
+                </button>
+              </div>
             )}
           </div>
         </div>

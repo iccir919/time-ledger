@@ -290,6 +290,7 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
   const needsNextWeekGoals = isLateInWeek && (nextGoalsResult.count ?? 0) === 0;
   const nothingToDo =
     !noTrackedCalendars &&
+    toConfirm.length === 0 &&
     uncategorizedCount === 0 &&
     shortGoals.length === 0 &&
     !needsNextWeekGoals &&
@@ -367,18 +368,6 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
               </div>
             )}
 
-            {/* Plan blocks waiting for Done or Didn't happen, this week; the Inbox lists them */}
-            {toConfirm.length > 0 && (
-              <Link
-                href="/inbox"
-                className="mt-4 flex items-center justify-between gap-3 rounded-lg bg-stone-50 px-3 py-2.5 text-sm hover:bg-stone-100"
-              >
-                <span>
-                  {toConfirm.length} Plan {toConfirm.length === 1 ? "block" : "blocks"} to confirm
-                </span>
-                <span className="font-medium text-accent">Open Inbox ›</span>
-              </Link>
-            )}
 
             {todayRows.length === 0 ? (
               <p className="mt-4 text-sm text-stone-500">
@@ -485,6 +474,17 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                   </Link>
                 </li>
               ))}
+              {/* Plan blocks this week whose time passed, waiting for Done or Didn't happen */}
+              {toConfirm.length > 0 && (
+                <li className="flex items-baseline justify-between gap-3">
+                  <span>
+                    {toConfirm.length} Plan {toConfirm.length === 1 ? "block" : "blocks"} to confirm
+                  </span>
+                  <Link href="/inbox" className={linkClass}>
+                    Open Inbox
+                  </Link>
+                </li>
+              )}
               {uncategorizedCount > 0 && (
                 <li className="flex items-baseline justify-between gap-3">
                   <span>{uncategorizedCount === 1 ? "1 event needs" : `${uncategorizedCount} events need`} a category</span>
