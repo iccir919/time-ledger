@@ -178,6 +178,8 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
   const dayEvents: DayEvent[] = [];
   const scheduledToday = new Map<string, number>();
   const confirmById = new Map(toConfirm.map((block) => [block.id, block]));
+  // Hours of today's passed Plan blocks still to confirm, by category (dashed in the rows' bars)
+  const waitingToday = new Map<string, number>();
   for (const block of todayBlocks) {
     const base = { id: block.id, title: block.title, color: block.color };
     const startMs = Math.max(block.startMs, todayDay.startMs);
@@ -240,6 +242,9 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
     } else if (confirmById.has(block.id)) {
       // A Plan block whose time passed and isn't confirmed yet: dashed, tap to confirm
       stripBlocks.push({ ...base, startMs, endMs, ahead: false, confirm: confirmById.get(block.id) });
+      if (block.categoryId) {
+        waitingToday.set(block.categoryId, (waitingToday.get(block.categoryId) ?? 0) + hours);
+      }
       dayEvents.push({ ...base, startMs: block.startMs, endMs: block.endMs, hours, status: "confirm", plan: true, over: false });
     }
   }
@@ -249,21 +254,25 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
       (category) =>
         (plans[`${category.id}:${week.today}`] ?? 0) > 0 ||
         (actual[`${category.id}:${week.today}`] ?? 0) > 0 ||
-        (scheduledToday.get(category.id) ?? 0) > 0
+        (scheduledToday.get(category.id) ?? 0) > 0 ||
+        (waitingToday.get(category.id) ?? 0) > 0
     )
     .map((category) => ({
       ...category,
-      // With time still ahead on the calendar today (Plan calendar blocks and events from your
-      // other calendars), at least done plus that time, so the bar fits it. Done time alone
-      // isn't a plan.
+      // With time on the calendar today (ahead, or passed and still to confirm), at least done
+      // plus that time, so the bar fits it. Done time alone isn't a plan.
       plan: Math.max(
         plans[`${category.id}:${week.today}`] ?? 0,
-        (scheduledToday.get(category.id) ?? 0) > 0
-          ? (actual[`${category.id}:${week.today}`] ?? 0) + (scheduledToday.get(category.id) ?? 0)
+        (scheduledToday.get(category.id) ?? 0) + (waitingToday.get(category.id) ?? 0) > 0
+          ? (actual[`${category.id}:${week.today}`] ?? 0) +
+              (scheduledToday.get(category.id) ?? 0) +
+              (waitingToday.get(category.id) ?? 0)
           : 0
       ),
       done: actual[`${category.id}:${week.today}`] ?? 0,
       scheduled: scheduledToday.get(category.id) ?? 0,
+      // Passed Plan blocks still to confirm (dashed in the bar)
+      waiting: waitingToday.get(category.id) ?? 0,
       isLimit: limitIds.has(category.id),
       // For a limit: the week's limit and how much of it is used so far, today included
       limit: limitById.get(category.id) ?? null,
@@ -426,7 +435,8 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                           className="mt-2"
                           color={row.color}
                           done={row.done}
-                          ahead={Math.max(0, row.plan - row.done)}
+                          toConfirm={Math.min(row.waiting, Math.max(0, row.plan - row.done))}
+                          ahead={Math.max(0, row.plan - row.done - row.waiting)}
                           scheduled={row.scheduled}
                           target={null}
                         />

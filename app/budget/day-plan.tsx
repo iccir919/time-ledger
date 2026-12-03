@@ -21,6 +21,8 @@ export type DayPlanRow = {
   done: number;
   // Plan calendar hours still ahead this day (none on a past day), shown inside the bar
   scheduled: number;
+  // Hours of passed Plan blocks still to confirm (dashed in the bar)
+  toConfirm: number;
   // The week's goal direction
   direction: GoalDirection;
   // For a limit: how far the week is past it, by the end of this day
@@ -81,6 +83,7 @@ export default function DayPlan({
       calendar: 0,
       done: 0,
       scheduled: 0,
+      toConfirm: 0,
       direction: "at_least",
       over: 0,
     }));
@@ -145,6 +148,11 @@ export default function DayPlan({
       );
     }
     const past = row.done - plan;
+    // What's left of the plan: first any passed Plan blocks still to confirm (dashed), then the
+    // rest (ahead today, missed on a past day)
+    const left = Math.max(0, plan - row.done);
+    const waiting = Math.min(row.toConfirm, left);
+    const rest = left - waiting;
     return (
       <li key={row.id}>
         <div className="flex items-baseline justify-between gap-3">
@@ -159,9 +167,10 @@ export default function DayPlan({
           className="mt-2.5"
           color={row.color}
           done={row.done}
-          ahead={state === "past" ? 0 : Math.max(0, plan - row.done)}
-          scheduled={state === "past" ? 0 : Math.min(row.scheduled, Math.max(0, plan - row.done))}
-          missed={state === "past" ? Math.max(0, plan - row.done) : 0}
+          toConfirm={waiting}
+          ahead={state === "past" ? 0 : rest}
+          scheduled={state === "past" ? 0 : Math.min(row.scheduled, rest)}
+          missed={state === "past" ? rest : 0}
           target={plan}
           isLimit={isLimit}
         />
@@ -173,15 +182,25 @@ export default function DayPlan({
   // bar, then what's done and still to go today
   const editableRow = (row: DayPlanRow) => {
     const plan = planOf(row);
-    const ahead = Math.max(0, plan - row.done);
+    const left = Math.max(0, plan - row.done);
+    // Passed Plan blocks still to confirm come first (dashed), then what's still ahead
+    const waiting = Math.min(row.toConfirm, left);
+    const ahead = left - waiting;
     const onCalendar = Math.min(row.scheduled, ahead);
-    // About this day only: "1h done · 2h to go", "3h done · plan met", or "Nothing planned"
+    // About this day only: "1h done · 0.5h to confirm · 2h to go", "3h done · plan met", or
+    // "Nothing planned"
     const dayText =
       plan === 0
         ? row.done > EPSILON
           ? `${formatHours(row.done)} done`
           : "Nothing planned"
-        : `${formatHours(row.done)} done · ${ahead > EPSILON ? `${formatHours(ahead)} to go` : "plan met"}`;
+        : [
+            `${formatHours(row.done)} done`,
+            waiting > EPSILON ? `${formatHours(waiting)} to confirm` : null,
+            ahead > EPSILON ? `${formatHours(ahead)} to go` : waiting > EPSILON ? null : "plan met",
+          ]
+            .filter(Boolean)
+            .join(" · ");
 
     return (
       <li key={row.id}>
@@ -224,6 +243,7 @@ export default function DayPlan({
             className="mt-2.5"
             color={row.color}
             done={row.done}
+            toConfirm={waiting}
             ahead={ahead}
             scheduled={onCalendar}
             target={plan > 0 ? plan : null}

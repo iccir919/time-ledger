@@ -5,6 +5,7 @@ import type { CSSProperties } from "react";
 // - solid: done, up to the target
 // - past the target: solid for a goal (extra is good), striped for a limit (over is not)
 // - hollow (an outline in the category color): planned time that didn't happen
+// - dashed: a Plan block whose time passed, waiting for Done or Didn't happen
 // - tinted with an outline: plan still ahead that has a time on the Plan calendar
 // - gray: plan still ahead with no time yet
 // - a black tick at the target
@@ -22,6 +23,8 @@ type GoalMeterProps = {
   isLimit?: boolean;
   // Planned hours that didn't happen (faint)
   missed?: number;
+  // Hours of passed Plan blocks still to confirm (dashed), apart from ahead and missed
+  toConfirm?: number;
   // Leave room after the target so its tick isn't at the very end (for wide bars)
   headroom?: boolean;
   // Hours a full bar stands for, shared by the bars in one row so their lengths compare
@@ -57,6 +60,7 @@ export default function GoalMeter({
   target = null,
   isLimit = false,
   missed = 0,
+  toConfirm = 0,
   headroom = false,
   scaleTo,
   tick = "always",
@@ -67,7 +71,7 @@ export default function GoalMeter({
   const onCalendar = Math.min(Math.max(0, scheduled), ahead);
   const within = target === null ? done : Math.min(done, target);
   const past = target === null ? 0 : Math.max(0, done - target);
-  const reach = Math.max(target ?? 0, within + past + missed + ahead);
+  const reach = Math.max(target ?? 0, within + past + missed + toConfirm + ahead);
   const full = Math.max(reach, scaleTo ?? 0);
   const scale = full === 0 ? 1 : headroom ? full / 0.9 : full;
   const share = (hours: number) => `${(hours / scale) * 100}%`;
@@ -82,6 +86,7 @@ export default function GoalMeter({
         <div style={{ width: share(within), backgroundColor: color }} />
         <div style={{ width: share(past), background: isLimit ? stripeOf(color) : color }} />
         <div style={{ width: share(missed), ...missedStyle(color) }} />
+        <div style={{ width: share(toConfirm), border: `1.5px dashed ${color}`, boxSizing: "border-box" }} />
         <div style={{ width: share(onCalendar), ...calendarStyle(color) }} />
         <div className="bg-stone-300" style={{ width: share(ahead - onCalendar) }} />
       </div>

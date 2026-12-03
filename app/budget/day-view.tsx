@@ -57,6 +57,9 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
   const done: Record<string, number> = {};
   const onCalendar: Record<string, number> = {};
   const scheduled: Record<string, number> = {};
+  // Hours of passed Plan blocks still to confirm
+  const waiting: Record<string, number> = {};
+  const confirmIds = new Set(toConfirm.map((block) => block.id));
   // Done time this day without a category yet, for the inbox nudge
   let uncategorizedHours = 0;
   for (const block of data.blocks) {
@@ -67,13 +70,21 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
       continue;
     }
     if (block.kind === "tracked") {
-      const hours = hoursInside(block.startMs, doneUntil(block.startMs, block.endMs, now), day.startMs, day.endMs);
+      const doneEnd = doneUntil(block.startMs, block.endMs, now);
+      const hours = hoursInside(block.startMs, doneEnd, day.startMs, day.endMs);
       done[block.categoryId] = (done[block.categoryId] ?? 0) + hours;
+      // The part still ahead (later today, or the rest of an event under way) is on the calendar too
+      scheduled[block.categoryId] =
+        (scheduled[block.categoryId] ?? 0) + hoursInside(doneEnd, block.endMs, day.startMs, day.endMs);
     } else if (block.kind === "plan") {
       const hours = hoursInside(block.startMs, block.endMs, day.startMs, day.endMs);
       onCalendar[block.categoryId] = (onCalendar[block.categoryId] ?? 0) + hours;
-      if (block.startMs >= now) {
-        scheduled[block.categoryId] = (scheduled[block.categoryId] ?? 0) + hours;
+      // Still ahead: a block not started yet, or the rest of one under way now
+      scheduled[block.categoryId] =
+        (scheduled[block.categoryId] ?? 0) + hoursInside(Math.max(block.startMs, now), block.endMs, day.startMs, day.endMs);
+      // Passed and not confirmed yet
+      if (confirmIds.has(block.id)) {
+        waiting[block.categoryId] = (waiting[block.categoryId] ?? 0) + hours;
       }
     }
   }
@@ -116,6 +127,7 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
       calendar: onCalendar[category.id] ?? 0,
       done: done[category.id] ?? 0,
       scheduled: scheduled[category.id] ?? 0,
+      toConfirm: waiting[category.id] ?? 0,
       direction: directions[category.id] ?? "at_least",
       over:
         directions[category.id] === "at_most"
