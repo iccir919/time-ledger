@@ -4,6 +4,7 @@ import { directionOf, type GoalDirection } from "@/lib/goals";
 import { PLAN_CALENDAR_NAME } from "@/lib/plan-calendar";
 import { formatHours } from "@/lib/hours";
 import { doneUntil } from "@/lib/plan-math";
+import { loadToConfirm } from "@/lib/plan-confirm";
 import { createClient } from "@/lib/supabase/server";
 import type { Week } from "@/lib/week";
 import DayPlan, { type DayPlanRow } from "./day-plan";
@@ -32,11 +33,13 @@ function hoursInside(startMs: number, endMs: number, fromMs: number, toMs: numbe
 // with tracked events and the Plan calendar's blocks.
 export default async function DayView({ userId, timeZone, week, date }: DayViewProps) {
   const supabase = await createClient();
-  const [data, dayPlansResult, goalsResult] = await Promise.all([
+  const [data, dayPlansResult, goalsResult, toConfirm] = await Promise.all([
     loadCalendarData(userId, timeZone, week),
     supabase.from("daily_plans").select("category_id, planned_hours").eq("plan_date", date),
     // The week's goals, to tell limits from goals
     supabase.from("weekly_budgets").select("category_id, goal, direction").eq("week_start", week.weekStart),
+    // Passed Plan blocks still to confirm, so tapping one offers Done or Didn't happen
+    loadToConfirm(),
   ]);
   if (dayPlansResult.error) {
     throw new Error(dayPlansResult.error.message);
@@ -191,6 +194,7 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
             groups={data.groups}
             timeZone={timeZone}
             addOnTop
+            toConfirm={toConfirm}
           />
         </div>
       </div>

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import Link from "next/link";
 import EventDetailsDialog from "./event-details-dialog";
+import { ConfirmControls, SETTLED_MS } from "@/components/confirm-plan";
+import type { ToConfirm } from "@/lib/plan-confirm";
 import PlanBlockDialog, { type BlockDraft } from "./plan-block-dialog";
 
 export type ColoredCategoryGroup = {
@@ -87,6 +89,9 @@ type WeekCalendarProps = {
   dayExtras?: Record<string, ReactNode>;
   // Put the "Add time" button above the calendar instead of below (Day does)
   addOnTop?: boolean;
+  // Plan blocks whose time passed and that still need Done or Didn't happen: tapping one
+  // offers those instead of the edit popup
+  toConfirm?: ToConfirm[];
 };
 
 // Place one day's blocks: cut them to the day, then put overlapping blocks side by side
@@ -244,6 +249,7 @@ export default function WeekCalendar({
   above,
   dayExtras,
   addOnTop = false,
+  toConfirm = [],
 }: WeekCalendarProps) {
   // Adding works when there's somewhere to write: the Plan calendar, the Log calendar, or both
   const canAdd = canAddBlocks || canLog;
@@ -305,6 +311,31 @@ export default function WeekCalendar({
   // The event from another calendar whose details window is open
   const [detailsBlock, setDetailsBlock] = useState<PlacedBlock | null>(null);
   const closeDetails = useCallback(() => setDetailsBlock(null), []);
+
+  // A passed Plan block still to confirm, opened by tapping it; with its draft, so "Edit block"
+  // can still open the edit popup. Closes a few seconds after it's confirmed.
+  const confirmById = new Map(toConfirm.map((block) => [block.id, block]));
+  const [confirming, setConfirming] = useState<{ block: ToConfirm; draft: BlockDraft } | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  useEffect(() => {
+    if (!confirmed) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setConfirming(null);
+      setConfirmed(false);
+    }, SETTLED_MS);
+    return () => clearTimeout(timer);
+  }, [confirmed]);
+  const openPlanBlock = (planDraft: BlockDraft) => {
+    const block = planDraft.blockId ? confirmById.get(planDraft.blockId) : undefined;
+    if (block) {
+      setConfirmed(false);
+      setConfirming({ block, draft: planDraft });
+    } else {
+      setDraft(planDraft);
+    }
+  };
   // "Fri, Nov 27", for the details window
   const detailsDayFormat = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", month: "short", day: "numeric" });
 
@@ -430,7 +461,7 @@ export default function WeekCalendar({
                     side="left"
                     timeRange={timeRange}
                     startTime={startTime}
-                    onEdit={canAddBlocks ? setDraft : undefined}
+                    onEdit={canAddBlocks ? openPlanBlock : undefined}
                   />
                 )}
                 <Lane
@@ -482,6 +513,55 @@ export default function WeekCalendar({
           groups={groups}
           onClose={closeDetails}
         />
+      )}
+
+      {/* A passed Plan block: Done, Didn't happen or Change time, with a way to edit it instead */}
+      {confirming && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-stone-900/20 p-4 sm:items-center"
+          onClick={() => setConfirming(null)}
+        >
+          <div
+            role="dialog"
+            aria-label={`Did ${confirming.block.title} happen?`}
+            className="w-full max-w-sm rounded-xl border border-stone-200 bg-white p-4 shadow-lg"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 text-sm">
+              <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: confirming.block.color }} />
+              <span className="truncate font-medium">{confirming.block.title}</span>
+              <span className="ml-auto shrink-0 tabular-nums text-stone-500">{confirming.block.label}</span>
+              <button
+                type="button"
+                onClick={() => setConfirming(null)}
+                aria-label="Close"
+                className="ml-1 shrink-0 text-stone-400 hover:text-stone-700"
+              >
+                ×
+              </button>
+            </div>
+            <div className="mt-3">
+              <ConfirmControls
+                key={confirming.block.id}
+                block={confirming.block}
+                onSettled={() => setConfirmed(true)}
+                onUndone={() => setConfirmed(false)}
+              />
+            </div>
+            {!confirmed && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDraft(confirming.draft);
+                  setConfirming(null);
+                }}
+                className="mt-3 text-xs text-stone-500 hover:text-stone-800 hover:underline"
+              >
+                Edit the Plan block instead
+              </button>
+            )}
+          </div>
+        </div>
       )}
 
       {draft && (

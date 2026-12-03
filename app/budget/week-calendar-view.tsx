@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { loadCalendarData } from "@/lib/calendar-data";
 import { formatHours } from "@/lib/hours";
 import { doneUntil } from "@/lib/plan-math";
+import { loadToConfirm } from "@/lib/plan-confirm";
 import type { Week } from "@/lib/week";
 import WeekCalendar from "./week-calendar";
 
@@ -81,6 +82,7 @@ export default async function WeekCalendarView({ userId, timeZone, week }: WeekC
         groups={data.groups}
         timeZone={timeZone}
         dayExtras={dayExtras}
+        toConfirm={await loadToConfirm()}
       />
     </div>
   );
