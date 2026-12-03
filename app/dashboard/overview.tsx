@@ -561,15 +561,18 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                         .filter(Boolean)
                         .join(" · ");
                       return (
-                        <li
-                          key={row.id}
-                          className="grid grid-cols-[7.5rem_minmax(0,1fr)_9rem] items-center gap-3 text-sm"
-                        >
-                          <span className="flex min-w-0 items-center gap-2 font-medium">
-                            <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
-                            <span className="truncate">{row.name}</span>
-                          </span>
+                        // Like the Today rows: name and numbers on one line, the bar full width under
+                        // them, then the goal or limit
+                        <li key={row.id} className="text-sm">
+                          <div className="flex items-baseline justify-between gap-3">
+                            <span className="flex min-w-0 items-center gap-2 font-medium">
+                              <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
+                              <span className="truncate">{row.name}</span>
+                            </span>
+                            <span className="shrink-0 font-medium tabular-nums">{headline}</span>
+                          </div>
                           <GoalMeter
+                            className="mt-2"
                             height={10}
                             headroom
                             color={row.color}
@@ -579,10 +582,7 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                             target={row.goal}
                             isLimit={row.isLimit}
                           />
-                          <span className="text-right tabular-nums">
-                            <span className="font-medium">{headline}</span>
-                            <span className="block text-xs text-stone-500">{note}</span>
-                          </span>
+                          <p className="mt-1.5 text-xs tabular-nums text-stone-500">{note}</p>
                         </li>
                       );
                     })}
@@ -596,16 +596,20 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                   <h3 className="text-xs font-medium text-stone-500">No goal</h3>
                   <ul className="mt-3 space-y-4">
                     {noGoalRows.map((row) => (
-                      <li
-                        key={row.id}
-                        className="grid grid-cols-[7.5rem_minmax(0,1fr)_9rem] items-center gap-3 text-sm"
-                      >
-                        <span className="flex min-w-0 items-center gap-2 font-medium">
-                          <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
-                          <span className="truncate">{row.name}</span>
-                        </span>
+                      <li key={row.id} className="text-sm">
+                        <div className="flex items-baseline justify-between gap-3">
+                          <span className="flex min-w-0 items-center gap-2 font-medium">
+                            <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
+                            <span className="truncate">{row.name}</span>
+                          </span>
+                          <span className="shrink-0 font-medium tabular-nums">
+                            {row.ahead > 0.005
+                              ? `Done + plan: ${formatHours(row.done + row.ahead)}`
+                              : `${formatHours(row.done)} done`}
+                          </span>
+                        </div>
                         <div
-                          className="flex h-2.5 overflow-hidden rounded-full bg-stone-100"
+                          className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-stone-100"
                           role="img"
                           aria-label={`${formatHours(row.done)} done${
                             row.ahead > 0.005 ? `, ${formatHours(row.ahead)} planned` : ""
@@ -622,16 +626,9 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                             }}
                           />
                         </div>
-                        <span className="text-right tabular-nums">
-                          {row.ahead > 0.005 ? (
-                            <>
-                              <span className="font-medium">Done + plan: {formatHours(row.done + row.ahead)}</span>
-                              <span className="block text-xs text-stone-500">{formatHours(row.done)} done</span>
-                            </>
-                          ) : (
-                            <span className="font-medium">{formatHours(row.done)} done</span>
-                          )}
-                        </span>
+                        {row.ahead > 0.005 && (
+                          <p className="mt-1.5 text-xs tabular-nums text-stone-500">{formatHours(row.done)} done</p>
+                        )}
                       </li>
                     ))}
                   </ul>

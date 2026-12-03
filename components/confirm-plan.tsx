@@ -74,15 +74,15 @@ export function ConfirmControls({
     <div>
       {mode === "editing" ? (
         <div className="rounded-lg bg-stone-50 px-3 py-2.5">
-          <div className="flex flex-wrap items-center gap-2 text-sm text-stone-600">
-            <span>What actually happened:</span>
+          <p className="text-sm text-stone-600">What actually happened</p>
+          <div className="mt-2 flex items-center gap-2 text-sm text-stone-600">
             <input
               type="time"
               step={900}
               value={start}
               onChange={(event) => setStart(event.target.value)}
               aria-label="Start time"
-              className="h-8 rounded-md border border-stone-300 bg-white px-2 tabular-nums"
+              className="h-9 min-w-0 flex-1 rounded-md border border-stone-300 bg-white px-2 tabular-nums sm:max-w-32 sm:flex-none"
             />
             <span>to</span>
             <input
@@ -91,7 +91,7 @@ export function ConfirmControls({
               value={end}
               onChange={(event) => setEnd(event.target.value)}
               aria-label="End time"
-              className="h-8 rounded-md border border-stone-300 bg-white px-2 tabular-nums"
+              className="h-9 min-w-0 flex-1 rounded-md border border-stone-300 bg-white px-2 tabular-nums sm:max-w-32 sm:flex-none"
             />
           </div>
           <div className="mt-2.5 flex items-center justify-end gap-2">
@@ -106,7 +106,7 @@ export function ConfirmControls({
               }
               className={buttonClasses("primary", "sm")}
             >
-              Save, {Number(typedHours.toFixed(2))}h
+              Save {Number(typedHours.toFixed(2))}h
             </button>
           </div>
         </div>

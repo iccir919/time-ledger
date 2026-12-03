@@ -49,12 +49,7 @@ export default async function InboxPage() {
 
         {sync?.status === "reconnect" && <ReconnectGoogle />}
 
-        {sync?.status === "ok" && (
-          <>
-            <ConfirmSection />
-            <InboxList timeZone={sync.timeZone} />
-          </>
-        )}
+        {sync?.status === "ok" && <InboxSections timeZone={sync.timeZone} />}
       </main>
     </div>
   );
@@ -72,10 +67,21 @@ function GroupHeading({ title, count }: { title: string; count: number }) {
   );
 }
 
+// Both groups. "Inbox zero" shows only when neither has anything; otherwise a group with
+// nothing in it is simply left out.
+async function InboxSections({ timeZone }: { timeZone: string }) {
+  const blocks = await loadToConfirm();
+  return (
+    <>
+      <ConfirmSection blocks={blocks} />
+      <InboxList timeZone={timeZone} hideEmpty={blocks.length > 0} />
+    </>
+  );
+}
+
 // "Did these happen?": Plan blocks from this week whose time has passed, until each is marked
 // Done (copied to the Log calendar) or Didn't happen. Hidden when there are none.
-async function ConfirmSection() {
-  const blocks = await loadToConfirm();
+function ConfirmSection({ blocks }: { blocks: Awaited<ReturnType<typeof loadToConfirm>> }) {
   if (blocks.length === 0) {
     return null;
   }
@@ -99,7 +105,8 @@ type InboxEvent = {
 
 // Every event that still needs a category, newest week first. Within a week, events that
 // share a title (like a recurring "code" block) are grouped so one choice sorts them all.
-async function InboxList({ timeZone }: { timeZone: string }) {
+// hideEmpty: leave out "Inbox zero" when the Plan blocks above still need answers
+async function InboxList({ timeZone, hideEmpty = false }: { timeZone: string; hideEmpty?: boolean }) {
   const supabase = await createClient();
 
   const [eventsResult, groupsResult, allEventsResult] = await Promise.all([
@@ -145,6 +152,9 @@ async function InboxList({ timeZone }: { timeZone: string }) {
   }
 
   if (events.length === 0) {
+    if (hideEmpty) {
+      return null;
+    }
     return (
       <section className="mt-10 rounded-xl border border-stone-200 bg-white p-8 text-center">
         <p className="font-semibold">Inbox zero</p>
