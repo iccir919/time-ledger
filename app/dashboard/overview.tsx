@@ -226,7 +226,9 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
     } else if (endMs > now) {
       // A Plan calendar block still ahead, or the rest of one under way now
       const aheadStart = Math.max(startMs, now);
-      stripBlocks.push({ ...base, startMs: aheadStart, endMs, ahead: true });
+      // Drawn whole, from its start: it isn't done until it's confirmed, so its passed part
+      // stays part of the outlined block (the bars count only the part still ahead)
+      stripBlocks.push({ ...base, startMs, endMs, ahead: true });
       dayEvents.push({
         ...base,
         startMs: block.startMs,

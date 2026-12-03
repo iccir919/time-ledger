@@ -86,7 +86,10 @@ export default function GoalMeter({
         <div style={{ width: share(within), backgroundColor: color }} />
         <div style={{ width: share(past), background: isLimit ? stripeOf(color) : color }} />
         <div style={{ width: share(missed), ...missedStyle(color) }} />
-        <div style={{ width: share(toConfirm), border: `1.5px dashed ${color}`, boxSizing: "border-box" }} />
+        {/* Only drawn when there is some: a border has width even at 0% */}
+        {toConfirm > 0 && (
+          <div style={{ width: share(toConfirm), border: `1.5px dashed ${color}`, boxSizing: "border-box" }} />
+        )}
         <div style={{ width: share(onCalendar), ...calendarStyle(color) }} />
         <div className="bg-stone-300" style={{ width: share(ahead - onCalendar) }} />
       </div>

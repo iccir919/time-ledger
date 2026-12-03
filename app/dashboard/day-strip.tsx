@@ -123,7 +123,7 @@ function Strip({
   // Soft rounded ends, except where a block meets another (like an event going on now, split
   // into its done and ahead parts), so joined blocks read as one
   const MINUTE = 1 / 60;
-  const RADIUS = "4px";
+  const RADIUS = "2px";
   const corners = (block: (typeof visible)[number]) => {
     const joinsLeft = visible.some((other) => other !== block && Math.abs(other.end - block.start) < MINUTE);
     const joinsRight = visible.some((other) => other !== block && Math.abs(other.start - block.end) < MINUTE);
@@ -134,7 +134,9 @@ function Strip({
 
   return (
     <div className="min-w-0 flex-1">
-      <div className="relative h-7 overflow-hidden rounded-lg bg-stone-100">
+      {/* The now line sits outside the clipped track, so it can reach a little past its edges */}
+      <div className="relative">
+      <div className="relative h-7 overflow-hidden rounded bg-stone-100">
         {visible.map((block) => {
           const confirm = block.confirm;
           const label = `${block.title} · ${timeLabel(block.start)} to ${timeLabel(block.end)}${
@@ -169,8 +171,13 @@ function Strip({
             <div key={`${block.id}-${block.ahead ? "ahead" : "done"}`} title={label} className="absolute" style={style} />
           );
         })}
+      </div>
         {nowHour > from && nowHour < to && (
-          <div className="absolute -inset-y-0.5 w-0.5 bg-red-600" style={{ left: left(nowHour) }} />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -inset-y-1 w-0.5 -translate-x-1/2 rounded-full bg-red-600"
+            style={{ left: left(nowHour), boxShadow: "0 0 0 1px #fff" }}
+          />
         )}
       </div>
       <div className="relative mt-1 h-4 text-[11px] tabular-nums text-stone-500">
