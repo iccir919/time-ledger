@@ -2,6 +2,7 @@ import Link from "next/link";
 import MobileMenu from "@/components/mobile-menu";
 import SignOutButton from "@/components/sign-out-button";
 import SyncStatus from "@/components/sync-status";
+import { loadToConfirm } from "@/lib/plan-confirm";
 import { createClient } from "@/lib/supabase/server";
 
 type AppHeaderProps = {
@@ -37,7 +38,8 @@ export default async function AppHeader({ email }: AppHeaderProps) {
     .select("id, tracked_calendars!inner(hidden)", { count: "exact", head: true })
     .eq("tracked_calendars.hidden", false)
     .is("category_id", null);
-  const toSort = count ?? 0;
+  // Plus Plan blocks waiting for Done or Didn't happen
+  const toSort = (count ?? 0) + (await loadToConfirm()).length;
 
   const badge =
     toSort > 0 ? (

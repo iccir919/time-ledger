@@ -2,7 +2,9 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import AppHeader from "@/components/app-header";
 import ReconnectGoogle from "@/components/reconnect-google";
+import { ConfirmList } from "@/components/confirm-plan";
 import { formatHours, hoursBetween } from "@/lib/hours";
+import { loadToConfirm } from "@/lib/plan-confirm";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
 import { formatWeekRange, getWeek } from "@/lib/week";
 import InboxWeek, { type InboxCategoryGroup, type InboxRow } from "./inbox-week";
@@ -37,7 +39,7 @@ export default async function InboxPage() {
 
       <main className="mx-auto max-w-3xl px-6 py-12">
         <h1 className="text-2xl font-semibold tracking-tight">Inbox</h1>
-        <p className="mt-2 text-stone-600">Events that still need a job.</p>
+        <p className="mt-2 text-stone-600">Plan blocks to confirm, and events that still need a job.</p>
 
         {sync === null && (
           <p className="mt-10 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -47,9 +49,43 @@ export default async function InboxPage() {
 
         {sync?.status === "reconnect" && <ReconnectGoogle />}
 
-        {sync?.status === "ok" && <InboxList timeZone={sync.timeZone} />}
+        {sync?.status === "ok" && (
+          <>
+            <ConfirmSection />
+            <InboxList timeZone={sync.timeZone} />
+          </>
+        )}
       </main>
     </div>
+  );
+}
+
+// The two groups' headings look alike: a title and a count
+function GroupHeading({ title, count }: { title: string; count: number }) {
+  return (
+    <h2 className="flex items-center gap-2 text-sm font-semibold text-stone-700">
+      {title}
+      <span className="min-w-5 rounded-full bg-stone-100 px-1.5 text-center text-xs leading-5 text-stone-600">
+        {count}
+      </span>
+    </h2>
+  );
+}
+
+// "Did these happen?": Plan blocks from this week whose time has passed, until each is marked
+// Done (copied to the Log calendar) or Didn't happen. Hidden when there are none.
+async function ConfirmSection() {
+  const blocks = await loadToConfirm();
+  if (blocks.length === 0) {
+    return null;
+  }
+  return (
+    <section className="mt-10">
+      <GroupHeading title="Did these happen?" count={blocks.length} />
+      <div className="mt-3 rounded-xl border border-stone-200 bg-white px-4">
+        <ConfirmList blocks={blocks} />
+      </div>
+    </section>
   );
 }
 
@@ -150,9 +186,7 @@ async function InboxList({ timeZone }: { timeZone: string }) {
 
   return (
     <div className="mt-10">
-      <p className="text-sm text-stone-500">
-        {events.length} {events.length === 1 ? "event" : "events"} to sort
-      </p>
+      <GroupHeading title="Needs a category" count={events.length} />
       {weeks.map((week) => (
         <InboxWeek
           key={week.weekStart}

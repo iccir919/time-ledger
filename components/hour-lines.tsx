@@ -3,18 +3,19 @@ import { missedStyle, stripeOf } from "@/components/goal-meter";
 import { formatHours } from "@/lib/hours";
 
 // The labelled lines under a bar, each with a swatch that matches its part of the bar. Only the
-// app's words: Done, Plan, Goal, Limit and Over. Used by Week and Month so they read the same way.
+// app's words: Done, Plan, Goal, Limit and Over, plus "Done + plan" (where the week lands if the
+// plan happens). Used by Week and Month so they read the same way.
 
 export type HourLine = {
   key: string;
   label: string;
   hours: number;
-  swatch: "solid" | "planned" | "faint" | "stripe" | "tick" | "empty";
+  swatch: "solid" | "planned" | "faint" | "stripe" | "tick" | "empty" | "none";
   strong?: boolean;
 };
 
 // The lines for one bar. A limit shows Done, Limit and any Over; anything else shows Done, Plan
-// (still ahead, while there is some) and the Goal.
+// (still ahead, while there is some), Done + plan (while there's plan) and the Goal.
 export function linesFor({
   done,
   planned = 0,
@@ -43,6 +44,9 @@ export function linesFor({
   if (planned > 0.005 || showPlannedWhenZero) {
     lines.push({ key: "planned", label: "Plan", hours: planned, swatch: "planned" });
   }
+  if (planned > 0.005) {
+    lines.push({ key: "total", label: "Done + plan", hours: done + planned, swatch: "none", strong: true });
+  }
   if (target !== null) {
     lines.push({ key: "goal", label: "Goal", hours: target, swatch: "tick" });
   }
@@ -65,6 +69,9 @@ export default function HourLines({
   const swatch = (kind: HourLine["swatch"]): ReactNode => {
     if (kind === "tick") {
       return <span className="mx-auto block h-3 w-0.5 rounded-full bg-stone-900" />;
+    }
+    if (kind === "none") {
+      return <span />;
     }
     if (kind === "faint") {
       return <span className="block h-2 w-3 rounded-sm" style={missedStyle(color)} />;

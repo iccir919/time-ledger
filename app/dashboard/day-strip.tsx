@@ -1,9 +1,16 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { ConfirmControls, SETTLED_MS } from "@/components/confirm-plan";
 import { stripeOf } from "@/components/goal-meter";
+import type { ToConfirm } from "@/lib/plan-confirm";
 
 // The Today card's timeline: the day as a strip, with each event spanning its time in its
 // category's color, top to bottom. Done time is solid; time still ahead (the rest of an event
 // going on now, or a block later on the Plan calendar) is tinted with an outline, the same
-// shape as done time. Blocks have soft rounded ends, square where two meet. A red line marks now.
+// shape as done time. A Plan block whose time passed and isn't confirmed yet is dashed and
+// hollow; tapping it offers Done, Didn't happen or Change time. Blocks have soft rounded ends,
+// square where two meet. A red line marks now.
 // Wide screens get one strip; phones get three shorter ones (morning, afternoon, evening),
 // so short events stay visible.
 
@@ -17,6 +24,8 @@ export type StripBlock = {
   ahead: boolean;
   // Done time past the category's weekly limit (striped)
   over?: boolean;
+  // A passed Plan block still to confirm (dashed, tappable)
+  confirm?: ToConfirm;
 };
 
 type DayStripProps = {
@@ -53,12 +62,23 @@ function Strip({
   to,
   nowHour,
   labels,
+  onPick,
 }: {
-  blocks: { id: string; title: string; color: string; start: number; end: number; ahead: boolean; over?: boolean }[];
+  blocks: {
+    id: string;
+    title: string;
+    color: string;
+    start: number;
+    end: number;
+    ahead: boolean;
+    over?: boolean;
+    confirm?: ToConfirm;
+  }[];
   from: number;
   to: number;
   nowHour: number;
   labels: number[];
+  onPick: (block: ToConfirm) => void;
 }) {
   const span = to - from;
   const left = (hour: number) => `${((hour - from) / span) * 100}%`;
@@ -83,25 +103,37 @@ function Strip({
   return (
     <div className="min-w-0 flex-1">
       <div className="relative h-7 overflow-hidden rounded-lg bg-stone-100">
-        {visible.map((block) => (
-          <div
-            key={`${block.id}-${block.ahead ? "ahead" : "done"}`}
-            title={`${block.title} · ${timeLabel(block.start)} to ${timeLabel(block.end)}${
-              block.ahead ? " (ahead)" : block.over ? " (over the limit)" : ""
-            }`}
-            className="absolute inset-y-0"
-            style={{
-              left: left(block.start),
-              width: width(block.start, block.end),
-              ...corners(block),
-              ...(block.ahead
+        {visible.map((block) => {
+          const confirm = block.confirm;
+          const label = `${block.title} · ${timeLabel(block.start)} to ${timeLabel(block.end)}${
+            confirm ? " (to confirm)" : block.ahead ? " (ahead)" : block.over ? " (over the limit)" : ""
+          }`;
+          const style = {
+            left: left(block.start),
+            width: width(block.start, block.end),
+            ...corners(block),
+            ...(confirm
+              ? { border: `1.5px dashed ${block.color}` }
+              : block.ahead
                 ? { backgroundColor: `${block.color}33`, boxShadow: `inset 0 0 0 1.5px ${block.color}` }
                 : block.over
                   ? { background: stripeOf(block.color) }
                   : { backgroundColor: block.color }),
-            }}
-          />
-        ))}
+          };
+          return confirm ? (
+            <button
+              key={`${block.id}-confirm`}
+              type="button"
+              title={label}
+              aria-label={`${label}. Confirm`}
+              onClick={() => onPick(confirm)}
+              className="absolute inset-y-0 cursor-pointer hover:brightness-95"
+              style={style}
+            />
+          ) : (
+            <div key={`${block.id}-${block.ahead ? "ahead" : "done"}`} title={label} className="absolute inset-y-0" style={style} />
+          );
+        })}
         {nowHour > from && nowHour < to && (
           <div className="absolute -inset-y-0.5 w-0.5 bg-red-600" style={{ left: left(nowHour) }} />
         )}
@@ -128,6 +160,25 @@ function Strip({
 }
 
 export default function DayStrip({ blocks, dayStartMs, nowMs }: DayStripProps) {
+  // The passed Plan block tapped, to confirm under the timeline
+  const [picked, setPicked] = useState<ToConfirm | null>(null);
+  const [settled, setSettled] = useState(false);
+  // Close a few seconds after it's confirmed (the line says so, with Undo, until then)
+  useEffect(() => {
+    if (!settled) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setPicked(null);
+      setSettled(false);
+    }, SETTLED_MS);
+    return () => clearTimeout(timer);
+  }, [settled]);
+  const pick = (block: ToConfirm) => {
+    setPicked(block);
+    setSettled(false);
+  };
+
   // Hours after midnight, kept inside today
   const hoursOf = (ms: number) => Math.min(24, Math.max(0, (ms - dayStartMs) / HOUR));
   const items = blocks
@@ -156,7 +207,7 @@ export default function DayStrip({ blocks, dayStartMs, nowMs }: DayStripProps) {
   return (
     <div>
       <div className="hidden sm:block">
-        <Strip blocks={items} from={from} to={to} nowHour={nowHour} labels={wideLabels} />
+        <Strip blocks={items} from={from} to={to} nowHour={nowHour} labels={wideLabels} onPick={pick} />
       </div>
 
       <div className="space-y-2 sm:hidden">
@@ -169,10 +220,33 @@ export default function DayStrip({ blocks, dayStartMs, nowMs }: DayStripProps) {
               to={period.to}
               nowHour={nowHour}
               labels={[period.from, period.to]}
+              onPick={pick}
             />
           </div>
         ))}
       </div>
+
+      {/* The tapped block: Done, Didn't happen or Change time */}
+      {picked && (
+        <div className="mt-3 rounded-lg border border-stone-200 bg-white p-3 shadow-sm">
+          <div className="flex items-center gap-2 text-sm">
+            <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: picked.color }} />
+            <span className="truncate font-medium">{picked.title}</span>
+            <span className="ml-auto shrink-0 tabular-nums text-stone-500">{picked.label}</span>
+            <button
+              type="button"
+              onClick={() => setPicked(null)}
+              aria-label="Close"
+              className="ml-1 shrink-0 text-stone-400 hover:text-stone-700"
+            >
+              ×
+            </button>
+          </div>
+          <div className="mt-2.5">
+            <ConfirmControls key={picked.id} block={picked} onSettled={() => setSettled(true)} onUndone={() => setSettled(false)} />
+          </div>
+        </div>
+      )}
 
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-500">
         <span className="flex items-center gap-1.5">
@@ -183,6 +257,12 @@ export default function DayStrip({ blocks, dayStartMs, nowMs }: DayStripProps) {
           <span className="flex items-center gap-1.5">
             <span className="h-2 w-3.5 rounded-sm" style={{ background: stripeOf("#78716c") }} />
             Over a limit
+          </span>
+        )}
+        {items.some((block) => block.confirm) && (
+          <span className="flex items-center gap-1.5">
+            <span className="h-2 w-3.5 rounded-sm border-[1.5px] border-dashed border-stone-500" />
+            To confirm
           </span>
         )}
         <span className="flex items-center gap-1.5">
