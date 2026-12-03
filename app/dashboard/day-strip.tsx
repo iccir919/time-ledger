@@ -88,6 +88,38 @@ function Strip({
     .filter((block) => block.end > block.start);
   // Ahead blocks first, so done time draws on top where they overlap
   visible.sort((a, b) => Number(b.ahead) - Number(a.ahead));
+
+  // Blocks that overlap share the strip's height: each gets a row (lane) within its group of
+  // overlapping blocks, like side-by-side events on a calendar but stacked. Blocks that only
+  // touch (one ends as the next starts) stay full height.
+  const EPSILON = 1 / 3600;
+  const lanes = new Map<(typeof visible)[number], { lane: number; count: number }>();
+  let group: (typeof visible)[number][] = [];
+  let groupEnd = -Infinity;
+  let laneEnds: number[] = [];
+  const closeGroup = () => {
+    for (const block of group) {
+      lanes.get(block)!.count = Math.max(1, laneEnds.length);
+    }
+    group = [];
+    laneEnds = [];
+  };
+  for (const block of [...visible].sort((a, b) => a.start - b.start || a.end - b.end)) {
+    if (block.start >= groupEnd - EPSILON) {
+      closeGroup();
+    }
+    let lane = laneEnds.findIndex((end) => end <= block.start + EPSILON);
+    if (lane === -1) {
+      lane = laneEnds.length;
+      laneEnds.push(block.end);
+    } else {
+      laneEnds[lane] = block.end;
+    }
+    lanes.set(block, { lane, count: 1 });
+    group.push(block);
+    groupEnd = Math.max(groupEnd, block.end);
+  }
+  closeGroup();
   // Soft rounded ends, except where a block meets another (like an event going on now, split
   // into its done and ahead parts), so joined blocks read as one
   const MINUTE = 1 / 60;
@@ -108,9 +140,12 @@ function Strip({
           const label = `${block.title} · ${timeLabel(block.start)} to ${timeLabel(block.end)}${
             confirm ? " (to confirm)" : block.ahead ? " (ahead)" : block.over ? " (over the limit)" : ""
           }`;
+          const { lane, count } = lanes.get(block) ?? { lane: 0, count: 1 };
           const style = {
             left: left(block.start),
             width: width(block.start, block.end),
+            top: `${(lane / count) * 100}%`,
+            height: `${100 / count}%`,
             ...corners(block),
             ...(confirm
               ? { border: `1.5px dashed ${block.color}` }
@@ -127,11 +162,11 @@ function Strip({
               title={label}
               aria-label={`${label}. Confirm`}
               onClick={() => onPick(confirm)}
-              className="absolute inset-y-0 cursor-pointer hover:brightness-95"
+              className="absolute cursor-pointer hover:brightness-95"
               style={style}
             />
           ) : (
-            <div key={`${block.id}-${block.ahead ? "ahead" : "done"}`} title={label} className="absolute inset-y-0" style={style} />
+            <div key={`${block.id}-${block.ahead ? "ahead" : "done"}`} title={label} className="absolute" style={style} />
           );
         })}
         {nowHour > from && nowHour < to && (

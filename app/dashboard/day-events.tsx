@@ -12,7 +12,9 @@ export type DayEvent = {
   hours: number;
   // done: finished; now: going on now; later: on a tracked calendar, not started yet;
   // planned: a block on the Plan calendar, not started yet
-  status: "done" | "now" | "later" | "planned";
+  status: "done" | "now" | "later" | "planned" | "confirm";
+  // From the Plan calendar (its swatch is outlined, or dashed while it's to confirm)
+  plan?: boolean;
   // Some of its done time is past the category's weekly limit
   over: boolean;
 };
@@ -42,6 +44,9 @@ export default function DayEvents({ events, timeZone }: DayEventsProps) {
     if (event.status === "planned") {
       return `${formatHours(event.hours)} planned`;
     }
+    if (event.status === "confirm") {
+      return "to confirm";
+    }
     if (event.status === "later") {
       return formatHours(event.hours);
     }
@@ -63,7 +68,13 @@ export default function DayEvents({ events, timeZone }: DayEventsProps) {
             <span
               aria-hidden="true"
               className="size-2.5 rounded-sm"
-              style={event.status === "planned" ? calendarStyle(event.color) : { backgroundColor: event.color }}
+              style={
+                event.status === "confirm"
+                  ? { border: `1.5px dashed ${event.color}` }
+                  : event.plan
+                    ? calendarStyle(event.color)
+                    : { backgroundColor: event.color }
+              }
             />
             <span className={`truncate ${isNow ? "font-medium" : ""}`}>{event.title}</span>
             <span className={`whitespace-nowrap text-xs tabular-nums ${isNow ? "font-semibold text-stone-900" : "text-stone-500"}`}>

@@ -225,13 +225,22 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
       // A Plan calendar block still ahead, or the rest of one under way now
       const aheadStart = Math.max(startMs, now);
       stripBlocks.push({ ...base, startMs: aheadStart, endMs, ahead: true });
-      dayEvents.push({ ...base, startMs: block.startMs, endMs: block.endMs, hours, status: "planned", over: false });
+      dayEvents.push({
+        ...base,
+        startMs: block.startMs,
+        endMs: block.endMs,
+        hours,
+        status: block.startMs < now ? "now" : "planned",
+        plan: true,
+        over: false,
+      });
       if (block.categoryId) {
         scheduledToday.set(block.categoryId, (scheduledToday.get(block.categoryId) ?? 0) + (endMs - aheadStart) / HOUR_MS);
       }
     } else if (confirmById.has(block.id)) {
       // A Plan block whose time passed and isn't confirmed yet: dashed, tap to confirm
       stripBlocks.push({ ...base, startMs, endMs, ahead: false, confirm: confirmById.get(block.id) });
+      dayEvents.push({ ...base, startMs: block.startMs, endMs: block.endMs, hours, status: "confirm", plan: true, over: false });
     }
   }
 
@@ -350,6 +359,14 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
               <DayStrip blocks={stripBlocks} dayStartMs={todayDay.startMs} nowMs={now} />
             </div>
 
+
+            {dayEvents.length > 0 && (
+              <div className="mt-5">
+                <h3 className="text-xs font-medium text-stone-500">Events</h3>
+                <DayEvents events={dayEvents} timeZone={timeZone} />
+              </div>
+            )}
+
             {/* Plan blocks waiting for Done or Didn't happen, this week; the Inbox lists them */}
             {toConfirm.length > 0 && (
               <Link
@@ -361,13 +378,6 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                 </span>
                 <span className="font-medium text-accent">Open Inbox ›</span>
               </Link>
-            )}
-
-            {dayEvents.length > 0 && (
-              <div className="mt-5">
-                <h3 className="text-xs font-medium text-stone-500">Events</h3>
-                <DayEvents events={dayEvents} timeZone={timeZone} />
-              </div>
             )}
 
             {todayRows.length === 0 ? (
