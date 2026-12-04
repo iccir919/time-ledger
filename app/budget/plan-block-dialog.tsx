@@ -43,6 +43,13 @@ function nowLocal(timeZone: string) {
   return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
 }
 
+// The day after "YYYY-MM-DD"
+function nextDate(date: string) {
+  const day = new Date(`${date}T12:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + 1);
+  return day.toISOString().slice(0, 10);
+}
+
 // A popup for adding time: a plan block (Plan calendar) or done time (Log calendar),
 // with a Plan / Done switch. Also edits or deletes either kind.
 export default function PlanBlockDialog({
@@ -73,8 +80,15 @@ export default function PlanBlockDialog({
   });
   const showSwitch = !isEditing && canPlan && canLog;
   const [error, setError] = useState("");
+  const [date, setDate] = useState(draft.date);
   const [start, setStart] = useState(draft.start);
   const [end, setEnd] = useState(draft.end);
+  // Done means finished. Time that isn't over yet (it ends after now) is saved as a plan
+  // instead, and confirmed in the Inbox once it ends.
+  const endDate = end !== "" && start !== "" && end < start ? nextDate(date) : date;
+  const unfinished = kind === "done" && end !== "" && `${endDate}T${end}` > nowLocal(timeZone);
+  // What's actually saved
+  const savedKind: BlockKind = unfinished && !isEditing ? "plan" : kind;
   const [isSaving, startSaving] = useTransition();
   const [isDeleting, startDeleting] = useTransition();
   const isBusy = isSaving || isDeleting;
@@ -195,7 +209,7 @@ export default function PlanBlockDialog({
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <input type="hidden" name="time_zone" value={timeZone} />
-          <input type="hidden" name="kind" value={kind} />
+          <input type="hidden" name="kind" value={savedKind} />
           {draft.blockId && <input type="hidden" name="block_id" value={draft.blockId} />}
 
           <div className="text-sm">
@@ -216,7 +230,8 @@ export default function PlanBlockDialog({
             <span className="text-stone-600">Day</span>
             <select
               name="date"
-              defaultValue={draft.date}
+              value={date}
+              onChange={(event) => setDate(event.target.value)}
               className="mt-1 w-full rounded-md border border-stone-200 bg-white px-2 py-2 text-sm"
             >
               {dayOptions.map((day) => (
@@ -258,6 +273,16 @@ export default function PlanBlockDialog({
             {endsNextDay && <p className="mt-2 text-xs text-stone-500">Ends the next day</p>}
           </div>
 
+          {unfinished && (
+            <p className="rounded-lg bg-stone-50 px-3 py-2.5 text-sm text-stone-600">
+              {isEditing
+                ? "Done time has to be over by now. Move the end time earlier."
+                : canPlan
+                  ? "This isn't over yet, so it's saved as a plan. When it ends, confirm it in the Inbox."
+                  : "This isn't over yet. Create a Plan calendar to add time that's still to come."}
+            </p>
+          )}
+
           {error && <p className="text-sm text-red-700">{error}</p>}
 
           <div className="flex items-center gap-2 pt-2">
@@ -275,8 +300,11 @@ export default function PlanBlockDialog({
               <button type="button" onClick={onClose} className={buttonClasses("secondary")}>
                 Cancel
               </button>
-              <button disabled={isBusy} className={buttonClasses("primary")}>
-                {isSaving ? "Saving..." : isEditing ? "Save" : kind === "done" ? "Log it" : "Add"}
+              <button
+                disabled={isBusy || (unfinished && (isEditing || !canPlan))}
+                className={buttonClasses("primary")}
+              >
+                {isSaving ? "Saving..." : isEditing ? "Save" : savedKind === "done" ? "Log it" : "Add"}
               </button>
             </div>
           </div>

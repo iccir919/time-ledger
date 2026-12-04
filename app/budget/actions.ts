@@ -185,10 +185,25 @@ async function getWriteCalendar(kind: BlockKind) {
 
 // Save a block: a plan block to the Plan calendar, or done time to the Log calendar
 // (kind = "plan" or "done"). Changes an existing one when block_id is set.
+// Now as "YYYY-MM-DDTHH:MM" in a time zone, to compare with a typed day and time
+function nowIn(timeZone: string) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
+  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
+}
+
 // The event is titled with the category's name, tagged with its ID, and private.
 // An end time earlier than the start means the block ends the next day.
 export async function saveBlock(formData: FormData): Promise<BlockResult> {
-  const kind: BlockKind = formData.get("kind") === "done" ? "done" : "plan";
+  let kind: BlockKind = formData.get("kind") === "done" ? "done" : "plan";
   const blockId = String(formData.get("block_id") ?? "");
   const categoryId = String(formData.get("category_id") ?? "");
   const date = String(formData.get("date") ?? "");
@@ -204,6 +219,15 @@ export async function saveBlock(formData: FormData): Promise<BlockResult> {
   }
   if (endTime === startTime) {
     return { error: "The start and end times are the same." };
+  }
+  // Done means finished: time that isn't over yet is saved as a plan instead, to confirm in
+  // the Inbox once it ends. An existing done entry can't be moved past now.
+  const endsAt = `${endTime < startTime ? nextDay(date) : date}T${endTime}`;
+  if (kind === "done" && endsAt > nowIn(timeZone || "UTC")) {
+    if (blockId) {
+      return { error: "Done time has to be over by now. Move the end time earlier." };
+    }
+    kind = "plan";
   }
 
   const target = await getWriteCalendar(kind);
