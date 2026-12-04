@@ -8,7 +8,7 @@ import { doneSoFar } from "@/lib/plan-math";
 import { createClient } from "@/lib/supabase/server";
 import { getWeek, type Week } from "@/lib/week";
 import { loadTrackingStart } from "@/lib/tracking-start";
-import { loadCalendarPlans } from "@/lib/calendar-plans";
+import { loadCalendarTime } from "@/lib/calendar-plans";
 import { loadWeekPlan } from "@/lib/week-plan";
 import { copyLastWeekGoals } from "./actions";
 import WeekTable, { type WeekTableGoal } from "./week-table";
@@ -54,9 +54,9 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
       loadWeekPlan(userId, timeZone, { week: previousWeek }),
       // Weeks before tracking started show as "not tracked" instead of 0h
       loadTrackingStart(timeZone),
-      // Hours on the Plan calendar per category per day: each day's plan is the larger of
-      // these and the hours typed
-      loadCalendarPlans(week),
+      // Calendar time not done yet (planned ahead, and Plan blocks to confirm), measured
+      // against the day goals
+      loadCalendarTime(week),
     ]);
 
   for (const result of [groupsResult, goalsResult, previousGoalsResult, eventsResult, dayPlansResult]) {
@@ -117,7 +117,7 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
   const showCopyLastWeek = !hasGoals && (previousGoalsResult.count ?? 0) > 0;
   // A first look: no goals and no hours typed, and nothing to copy from last week
   const showHint =
-    !hasGoals && !showCopyLastWeek && Object.keys(typed).length === 0 && Object.keys(calendar).length === 0;
+    !hasGoals && !showCopyLastWeek && Object.keys(typed).length === 0 && Object.keys(calendar.planned).length === 0;
   const isTracked = (weekStart: string) => trackingStart !== null && weekStart >= trackingStart;
 
   // Day labels in the user's time zone, e.g. "Mon" and "30"
@@ -145,8 +145,8 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
 
       {showHint && (
         <p className="mt-6 rounded-xl border border-dashed border-stone-300 px-5 py-4 text-sm text-stone-600">
-          Set a weekly goal (min) or limit (max) for a category, then type the hours you&apos;ll give it on each
-          day. Past days fill in from your calendars.
+          Set a week goal (min) or limit (max) for a category, then a day goal for each day. Your
+          calendars fill in what's planned and done.
         </p>
       )}
 
@@ -163,7 +163,8 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
         weekTracked={trackingStart === null || isTracked(week.weekStart)}
         actual={actual}
         typed={typed}
-        calendar={calendar}
+        planned={calendar.planned}
+        toConfirm={calendar.toConfirm}
         folded={parseFolds((await cookies()).get(FOLD_COOKIE)?.value)}
       />
 

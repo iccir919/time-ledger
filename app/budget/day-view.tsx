@@ -4,7 +4,7 @@ import { directionOf, type GoalDirection } from "@/lib/goals";
 import { PLAN_CALENDAR_NAME } from "@/lib/plan-calendar";
 import { formatHours } from "@/lib/hours";
 import { doneUntil } from "@/lib/plan-math";
-import { countedEnd, loadConfirmedLengths, loadToConfirm } from "@/lib/plan-confirm";
+import { loadToConfirm } from "@/lib/plan-confirm";
 import { createClient } from "@/lib/supabase/server";
 import type { Week } from "@/lib/week";
 import DayPlan, { type DayPlanRow } from "./day-plan";
@@ -33,16 +33,13 @@ function hoursInside(startMs: number, endMs: number, fromMs: number, toMs: numbe
 // with tracked events and the Plan calendar's blocks.
 export default async function DayView({ userId, timeZone, week, date }: DayViewProps) {
   const supabase = await createClient();
-  const [data, dayPlansResult, goalsResult, toConfirm, confirmedLengths] = await Promise.all([
+  const [data, dayPlansResult, goalsResult, toConfirm] = await Promise.all([
     loadCalendarData(userId, timeZone, week),
     supabase.from("daily_plans").select("category_id, planned_hours").eq("plan_date", date),
     // The week's goals, to tell limits from goals
     supabase.from("weekly_budgets").select("category_id, goal, direction").eq("week_start", week.weekStart),
     // Passed Plan blocks still to confirm, so tapping one offers Done or Didn't happen
     loadToConfirm(),
-    // How long confirmed Plan blocks' logged copies are (a block done at another time counts
-    // only for that)
-    loadConfirmedLengths(),
   ]);
   if (dayPlansResult.error) {
     throw new Error(dayPlansResult.error.message);
@@ -58,7 +55,6 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
   // Done so far (the passed part of tracked events, in 15-minute steps), all Plan calendar time
   // this day (for the plan), and the calendar time still ahead (for the bar), per category
   const done: Record<string, number> = {};
-  const onCalendar: Record<string, number> = {};
   const scheduled: Record<string, number> = {};
   // Hours of passed Plan blocks still to confirm
   const waiting: Record<string, number> = {};
@@ -80,13 +76,7 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
       scheduled[block.categoryId] =
         (scheduled[block.categoryId] ?? 0) + hoursInside(doneEnd, block.endMs, day.startMs, day.endMs);
     } else if (block.kind === "plan") {
-      const hours = hoursInside(
-        block.startMs,
-        countedEnd(block.id, block.startMs, block.endMs, confirmedLengths),
-        day.startMs,
-        day.endMs
-      );
-      onCalendar[block.categoryId] = (onCalendar[block.categoryId] ?? 0) + hours;
+      const hours = hoursInside(block.startMs, block.endMs, day.startMs, day.endMs);
       // Still ahead: a block not started yet, or the rest of one under way now
       scheduled[block.categoryId] =
         (scheduled[block.categoryId] ?? 0) + hoursInside(Math.max(block.startMs, now), block.endMs, day.startMs, day.endMs);
@@ -115,15 +105,19 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
     }
   }
 
-  // A row per category with a plan or done time this day, in the usual category order. Today
-  // and later, every weekly goal gets a row too, so it can be planned. The plan is the larger
-  // of the hours typed and the category's time on the Plan calendar.
+  // A row per category with a day goal or calendar time this day, in the usual category order.
+  // Today and later, every weekly goal gets a row too, so a day goal can be set. The day goal
+  // is only what was typed; calendar time is measured against it.
   const typed = new Map(dayPlansResult.data.map((row) => [row.category_id, Number(row.planned_hours)]));
-  const planOf = (categoryId: string) => Math.max(typed.get(categoryId) ?? 0, onCalendar[categoryId] ?? 0);
+  const planOf = (categoryId: string) => typed.get(categoryId) ?? 0;
   const isGoal = (categoryId: string) => directions[categoryId] === "at_least" && (goalHours[categoryId] ?? 0) > 0;
   const categories = data.groups.flatMap((group) => group.categories);
   const shown = (categoryId: string) =>
-    planOf(categoryId) > 0 || (done[categoryId] ?? 0) > 0.005 || (state !== "past" && isGoal(categoryId));
+    planOf(categoryId) > 0 ||
+    (done[categoryId] ?? 0) > 0.005 ||
+    (scheduled[categoryId] ?? 0) > 0.005 ||
+    (waiting[categoryId] ?? 0) > 0.005 ||
+    (state !== "past" && isGoal(categoryId));
   const rows: DayPlanRow[] = categories
     .filter((category) => shown(category.id))
     .map((category) => ({
@@ -132,7 +126,6 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
       color: category.color,
       plan: planOf(category.id),
       typed: typed.get(category.id) ?? 0,
-      calendar: onCalendar[category.id] ?? 0,
       done: done[category.id] ?? 0,
       scheduled: scheduled[category.id] ?? 0,
       toConfirm: waiting[category.id] ?? 0,

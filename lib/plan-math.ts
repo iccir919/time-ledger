@@ -4,11 +4,14 @@ import { hoursWithin } from "@/lib/hours";
 // always agree. Every map is keyed by "<categoryId>:<date>".
 //
 // The words, each with one meaning (the app uses only these):
-// - Goal: hours a week should have at least (weekly_budgets, at_least)
+// - Week goal: hours a week should have at least (weekly_budgets, at_least)
 // - Limit: hours a week should have at most (weekly_budgets, at_most)
-// - Plan: a day's intended hours for a category: the larger of the hours typed for it
-//   (daily_plans) and its blocks on the Plan calendar that day (see mergePlans)
+// - Day goal: the hours typed for a category on a day (daily_plans); daily goals total adds
+//   a week's up. Never merged with calendar time: calendar time is measured against it.
+// - Planned: calendar time still ahead (Plan blocks, and the rest of other calendars' events)
+// - To confirm: Plan blocks that ended and haven't been answered yet
 // - Done: time from tracked calendars that has already happened (events)
+// - Done + planned: done plus calendar time not done yet
 // - Over: done time past a limit
 
 type Day = { date: string; start: Date; end: Date };
@@ -37,55 +40,6 @@ export function hoursByDay(
   return { total };
 }
 
-// A day's plan: the larger of the hours typed and the hours on the Plan calendar, per
-// "<categoryId>:<date>". Nothing counts twice: calendar time inside the typed hours just gives
-// some of them a time, and calendar time beyond them raises the plan.
-export function mergePlans(typed: Record<string, number>, calendar: Record<string, number>) {
-  const plans: Record<string, number> = { ...typed };
-  for (const [key, hours] of Object.entries(calendar)) {
-    plans[key] = Math.max(plans[key] ?? 0, hours);
-  }
-  return plans;
-}
-
-// Each day's plan (typed hours, or merged with the calendar by mergePlans first).
-// Planned ahead: later days count their whole plan; today counts what's typed minus what's
-// already done; past days count none.
-export function combinePlans({
-  categoryIds,
-  days,
-  today,
-  typed,
-  actual,
-}: {
-  categoryIds: string[];
-  days: { date: string }[];
-  today: string;
-  typed: Record<string, number>;
-  actual: Record<string, number>;
-}) {
-  const planned: Record<string, number> = {};
-  const plannedAhead: Record<string, number> = {};
-  for (const categoryId of categoryIds) {
-    for (const day of days) {
-      const key = keyOf(categoryId, day.date);
-      const plan = typed[key] ?? 0;
-      if (plan === 0) {
-        continue;
-      }
-      planned[key] = plan;
-
-      const ahead =
-        day.date > today ? plan : day.date === today ? Math.max(0, plan - (actual[key] ?? 0)) : 0;
-      if (ahead > 0) {
-        plannedAhead[key] = ahead;
-      }
-    }
-  }
-  return { planned, plannedAhead };
-}
-
-// Adds up a "<categoryId>:<date>" map per category
 export function sumByCategory(values: Record<string, number>) {
   const sums = new Map<string, number>();
   for (const [key, hours] of Object.entries(values)) {

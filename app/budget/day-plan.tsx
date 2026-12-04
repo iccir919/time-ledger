@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { GoalDirection } from "@/lib/goals";
 import GoalMeter from "@/components/goal-meter";
-import HoursInput, { plain } from "@/components/hours-input";
+import HoursInput from "@/components/hours-input";
 import { formatHours } from "@/lib/hours";
 import { saveDayPlan } from "./actions";
 
@@ -12,11 +12,9 @@ export type DayPlanRow = {
   id: string;
   name: string;
   color: string;
-  // The day's plan: the larger of the hours typed and the Plan calendar's time
+  // The day goal: the hours typed for the day (plan and typed are the same number)
   plan: number;
-  // The hours typed for the day, and all of the day's Plan calendar time
   typed: number;
-  calendar: number;
   // Hours done so far this day
   done: number;
   // Plan calendar hours still ahead this day (none on a past day), shown inside the bar
@@ -80,7 +78,6 @@ export default function DayPlan({
       ...category,
       plan: 0,
       typed: 0,
-      calendar: 0,
       done: 0,
       scheduled: 0,
       toConfirm: 0,
@@ -92,17 +89,12 @@ export default function DayPlan({
 
   const editable = state !== "past";
   const typedOf = (row: DayPlanRow) => typed[row.id] ?? row.typed;
-  // A day's plan: the larger of what's typed and what's on the calendar
-  const planOf = (row: DayPlanRow) => Math.max(typedOf(row), row.calendar);
-
-  // A row whose plan couldn't go lower: its Plan calendar time is the least the plan can be
-  const [floorNote, setFloorNote] = useState<string | null>(null);
+  // The day goal: only what's typed. Calendar time is measured against it, never merged in.
+  const planOf = (row: DayPlanRow) => typedOf(row);
 
   async function savePlan(row: DayPlanRow, hours: number | null) {
     const before = typedOf(row);
     setError(null);
-    // Typed less than the calendar has: it saves, but the plan stays at the calendar's hours
-    setFloorNote((hours ?? 0) < row.calendar - EPSILON ? row.id : null);
     setTyped((current) => ({ ...current, [row.id]: hours ?? 0 }));
     const result = await saveDayPlan(date, row.id, hours);
     if (result.error) {
@@ -111,15 +103,9 @@ export default function DayPlan({
     }
   }
 
-  // − and + move the plan by 15 minutes
+  // − and + move the day goal by 15 minutes
   function stepPlan(row: DayPlanRow, change: number) {
     const next = Math.max(0, Math.round((planOf(row) + change) * 4) / 4);
-    // Already at the calendar's hours: say why instead of saving a number that changes nothing
-    if (change < 0 && next < row.calendar - EPSILON) {
-      setFloorNote(row.id);
-      return;
-    }
-    setFloorNote(null);
     savePlan(row, next === 0 ? null : next);
   }
 
@@ -170,7 +156,7 @@ export default function DayPlan({
           {nameOf(row)}
           <span className="shrink-0 text-sm tabular-nums text-stone-500">
             <span className="font-semibold text-stone-900">{formatHours(row.done)}</span> done ·{" "}
-            {formatHours(plan)} plan
+            {formatHours(plan)} goal
             {isLimit && past > EPSILON && <> · {formatHours(past)} over</>}
           </span>
         </div>
@@ -194,23 +180,22 @@ export default function DayPlan({
   const editableRow = (row: DayPlanRow) => {
     const plan = planOf(row);
     // The bar is only time on the calendar: done, passed Plan blocks still to confirm (dashed),
-    // and planned blocks still ahead (outlined). The tick is the day's plan, so a gap before it
-    // is plan that isn't on the calendar yet.
+    // and planned time still ahead (outlined). The tick is the day goal, so a gap before it is
+    // goal that isn't on the calendar yet; no day goal, no tick.
     const waiting = row.toConfirm;
     const planned = row.scheduled;
     const total = row.done + waiting + planned;
-    // Facts only: "5h done · 0.5h planned · 5.5h of 6h", with "· 1h to confirm" when some is
-    // waiting; "Nothing planned" or just "1h done" without a plan
+    // Facts only: "5h done · 0.5h planned · 5.5h done + planned · 6h goal", with "· 1h to
+    // confirm" after done when some is waiting
     const dayText =
-      plan === 0
-        ? row.done > EPSILON
-          ? `${formatHours(row.done)} done`
-          : "Nothing planned"
+      plan === 0 && total <= EPSILON
+        ? "Nothing planned"
         : [
             `${formatHours(row.done)} done`,
             waiting > EPSILON ? `${formatHours(waiting)} to confirm` : null,
             `${formatHours(planned)} planned`,
-            `${formatHours(total)} of ${formatHours(plan)}`,
+            `${formatHours(total)} done + planned`,
+            plan > 0 ? `${formatHours(plan)} goal` : null,
           ]
             .filter(Boolean)
             .join(" · ");
@@ -224,21 +209,16 @@ export default function DayPlan({
               type="button"
               onClick={() => stepPlan(row, -0.25)}
               disabled={plan === 0}
-              aria-label={`${row.name}: plan 15 minutes less`}
-              // Faded at the Plan calendar's hours (the least the plan can be); a tap there says why
-              className={`${stepButton} disabled:opacity-40 ${
-                row.calendar > EPSILON && plan - 0.25 < row.calendar - EPSILON ? "opacity-40" : ""
-              }`}
+              aria-label={`${row.name}: day goal 15 minutes less`}
+              className={`${stepButton} disabled:opacity-40`}
             >
               −
             </button>
             <HoursInput
-              key={`${row.id}:${typedOf(row)}:${plan}`}
+              key={`${row.id}:${typedOf(row)}`}
               value={typedOf(row) || null}
-              shown={plan || null}
-              hint={row.calendar > 0 ? `${plain(row.calendar)}h` : undefined}
               onSave={(hours) => savePlan(row, hours)}
-              label={`${row.name} plan for the day, in hours`}
+              label={`${row.name} day goal, in hours`}
               placeholder="0"
               unit
               className="w-14"
@@ -246,7 +226,7 @@ export default function DayPlan({
             <button
               type="button"
               onClick={() => stepPlan(row, 0.25)}
-              aria-label={`${row.name}: plan 15 minutes more`}
+              aria-label={`${row.name}: day goal 15 minutes more`}
               className={stepButton}
             >
               +
@@ -254,7 +234,7 @@ export default function DayPlan({
           </span>
         </div>
 
-        {(plan > 0 || row.done > EPSILON) && (
+        {(plan > 0 || total > EPSILON) && (
           <GoalMeter
             className="mt-2.5"
             color={row.color}
@@ -269,11 +249,6 @@ export default function DayPlan({
         <div className="mt-1.5 flex min-h-7 items-center justify-between gap-3 text-xs text-stone-500">
           <span className="tabular-nums">{dayText}</span>
         </div>
-        {floorNote === row.id && (
-          <p className="text-xs text-stone-600">
-            {formatHours(row.calendar)} is on your Plan calendar. Remove a block to plan less.
-          </p>
-        )}
       </li>
     );
   };

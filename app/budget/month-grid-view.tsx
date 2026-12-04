@@ -1,11 +1,11 @@
 import { cookies } from "next/headers";
 import Link from "next/link";
-import { stripeOf } from "@/components/goal-meter";
+import { calendarStyle, stripeOf } from "@/components/goal-meter";
 import HourLines, { linesFor } from "@/components/hour-lines";
 import { directionOf, type GoalDirection } from "@/lib/goals";
 import { formatHours } from "@/lib/hours";
-import { loadCalendarPlans } from "@/lib/calendar-plans";
-import { doneSoFar, hoursByDay, mergePlans } from "@/lib/plan-math";
+import { loadCalendarTime } from "@/lib/calendar-plans";
+import { doneSoFar, hoursByDay } from "@/lib/plan-math";
 import { createClient } from "@/lib/supabase/server";
 import { loadTrackingStart } from "@/lib/tracking-start";
 import { getWeek, type MonthGrid, type Week } from "@/lib/week";
@@ -73,8 +73,8 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
       .select("category_id, plan_date, planned_hours")
       .gte("plan_date", allDays[0].date)
       .lte("plan_date", allDays[allDays.length - 1].date),
-    // Plan calendar time per category per day: a day's plan is the larger of this and the typed hours
-    loadCalendarPlans({ start: rangeStart, end: rangeEnd, days: allDays }),
+    // Calendar time not done yet per category per day: planned ahead, and Plan blocks to confirm
+    loadCalendarTime({ start: rangeStart, end: rangeEnd, days: allDays }),
   ]);
   for (const result of [groupsResult, goalsResult, eventsResult, dayPlansResult]) {
     if (result.error) {
@@ -83,7 +83,7 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
   }
 
   const today = month.today;
-  // Done hours per category per day (events that have started, in full), and typed plans
+  // Done hours per category per day (events that have started, in full)
   const actual = hoursByDay(
     doneSoFar(eventsResult.data ?? []).map((event) => ({
       categoryId: event.category_id,
@@ -92,11 +92,9 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
     })),
     allDays
   ).total;
-  const typed: Record<string, number> = {};
-  for (const plan of dayPlansResult.data ?? []) {
-    typed[`${plan.category_id}:${plan.plan_date}`] = Number(plan.planned_hours);
-  }
-  const plans = mergePlans(typed, calendar);
+  // Planned: calendar time not done yet (planned ahead and to confirm). Day goals (typed) are
+  // goals, not planned time, so they don't add to it.
+  const plannedOf = (key: string) => (calendar.planned[key] ?? 0) + (calendar.toConfirm[key] ?? 0);
   const goals = new Map<string, { goal: number; isLimit: boolean }>();
   for (const row of goalsResult.data ?? []) {
     const goal = Number(row.goal);
@@ -137,14 +135,14 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
         const bars: DayBar[] = week.days.map((day) => {
           const key = `${category.id}:${day.date}`;
           if (day.date > today) {
-            return { done: 0, over: 0, planned: plans[key] ?? 0 };
+            return { done: 0, over: 0, planned: plannedOf(key) };
           }
           const done = actual[key] ?? 0;
           const before = used;
           used += done;
           // For a limit, the part of a day past the week's limit
           const over = goal?.isLimit ? Math.max(0, used - Math.max(goal.goal, before)) : 0;
-          return { done: done - over, over, planned: 0 };
+          return { done: done - over, over, planned: day.date === today ? plannedOf(key) : 0 };
         });
         return {
           state,
@@ -209,7 +207,9 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
                   style={{ height: px(bar.done), backgroundColor: row.category.color }}
                 />
               )}
-              {bar && bar.planned > 0 && <div className="rounded-t-sm bg-stone-300" style={{ height: px(bar.planned) }} />}
+              {bar && bar.planned > 0 && (
+                <div className="rounded-t-sm" style={{ height: px(bar.planned), ...calendarStyle(row.category.color) }} />
+              )}
             </div>
           );
         })}
@@ -236,7 +236,7 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
               ) : (
                 <>
                   <span style={{ width: percent(cell.done, of), backgroundColor: row.category.color }} />
-                  <span className="bg-stone-300" style={{ width: percent(cell.planned, Math.max(0.01, of)) }} />
+                  <span style={{ width: percent(cell.planned, Math.max(0.01, of)), ...calendarStyle(row.category.color) }} />
                 </>
               )}
             </span>
@@ -347,8 +347,10 @@ export default async function MonthGridView({ timeZone, month }: MonthGridViewPr
                         }}
                       />
                       <div
-                        className="bg-stone-300"
-                        style={{ width: `${(row.planned / Math.max(row.done + row.planned, 1)) * 100}%` }}
+                        style={{
+                          width: `${(row.planned / Math.max(row.done + row.planned, 1)) * 100}%`,
+                          ...calendarStyle(row.category.color),
+                        }}
                       />
                     </div>
                   </div>

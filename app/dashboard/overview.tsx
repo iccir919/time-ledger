@@ -1,11 +1,12 @@
 import Link from "next/link";
 import GoalMeter, { calendarStyle, stripeOf } from "@/components/goal-meter";
 import { loadCalendarData } from "@/lib/calendar-data";
-import { countedEnd, loadConfirmedLengths, loadToConfirm } from "@/lib/plan-confirm";
+import { loadToConfirm } from "@/lib/plan-confirm";
+import { loadCalendarTime } from "@/lib/calendar-plans";
 import { clockHours } from "@/lib/clock-time";
 import { directionOf, type GoalDirection } from "@/lib/goals";
 import { formatHours } from "@/lib/hours";
-import { combinePlans, doneSoFar, doneUntil, hoursByDay, mergePlans, sumByCategory } from "@/lib/plan-math";
+import { doneSoFar, doneUntil, hoursByDay, sumByCategory } from "@/lib/plan-math";
 import { createClient } from "@/lib/supabase/server";
 import DayEvents, { type DayEvent } from "./day-events";
 import DayStrip, { type StripBlock } from "./day-strip";
@@ -27,7 +28,7 @@ const LEGEND_COLOR = "#78716c";
 export default async function Overview({ userId, timeZone, week, setupShowing = false }: OverviewProps) {
   const supabase = await createClient();
 
-  const [calendar, goalsResult, nextGoalsResult, eventsResult, trackedResult, dayPlansResult, toConfirm, confirmedLengths] = await Promise.all([
+  const [calendar, goalsResult, nextGoalsResult, eventsResult, trackedResult, dayPlansResult, toConfirm, calendarTime] = await Promise.all([
     // This week's plan blocks and tracked events, plus the categories
     loadCalendarData(userId, timeZone, week),
     supabase.from("weekly_budgets").select("category_id, goal, direction").eq("week_start", week.weekStart),
@@ -49,9 +50,8 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
       .lte("plan_date", week.days[week.days.length - 1].date),
     // Plan blocks whose time passed, waiting for Done or Didn't happen
     loadToConfirm(),
-    // How long confirmed Plan blocks' logged copies are (a block done at another time counts
-    // only for that)
-    loadConfirmedLengths(),
+    // The week's calendar time not done yet: planned ahead, and Plan blocks to confirm
+    loadCalendarTime(week),
   ]);
 
   for (const result of [goalsResult, eventsResult, dayPlansResult]) {
@@ -65,9 +65,8 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
   // Done time: events that have started, counted in full
   const events = doneSoFar(eventsResult.data ?? [], now);
 
-  // Done hours per category per day, each day's plan (the larger of the typed hours and the
-  // Plan calendar's time), and the plan still ahead, with how much of it is on the calendar
-  // (like Week)
+  // Done hours per category per day, the day goals (typed), and the week's calendar time not
+  // done yet: planned ahead, and Plan blocks to confirm. Day goals are never merged with it.
   const actual = hoursByDay(
     events.map((event) => ({ categoryId: event.category_id, startAt: event.start_at, endAt: event.end_at })),
     week.days
@@ -76,38 +75,17 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
   for (const plan of dayPlansResult.data ?? []) {
     typed[`${plan.category_id}:${plan.plan_date}`] = Number(plan.planned_hours);
   }
-  const calendarHours = hoursByDay(
-    calendar.blocks
-      .filter((block) => block.kind === "plan")
-      .map((block) => ({
-        categoryId: block.categoryId,
-        startAt: new Date(block.startMs).toISOString(),
-        endAt: new Date(countedEnd(block.id, block.startMs, block.endMs, confirmedLengths)).toISOString(),
-      })),
-    week.days
-  ).total;
-  const plans = mergePlans(typed, calendarHours);
-  const { plannedAhead } = combinePlans({
-    categoryIds: categories.map((category) => category.id),
-    days: week.days,
-    today: week.today,
-    typed: plans,
-    actual,
-  });
-  // The part of each day's plan still ahead that's on the calendar
-  const scheduledAhead: Record<string, number> = {};
-  for (const [key, ahead] of Object.entries(plannedAhead)) {
-    const date = key.slice(key.lastIndexOf(":") + 1);
-    const onCalendar = calendarHours[key] ?? 0;
-    const free = date === week.today ? Math.max(0, onCalendar - (actual[key] ?? 0)) : onCalendar;
-    const hours = Math.min(ahead, free);
-    if (hours > 0) {
-      scheduledAhead[key] = hours;
-    }
-  }
+  const plans = typed;
   const doneByCategory = sumByCategory(actual);
-  const aheadByCategory = sumByCategory(plannedAhead);
-  const scheduledByCategory = sumByCategory(scheduledAhead);
+  const plannedByCategory = sumByCategory(calendarTime.planned);
+  const waitingByCategory = sumByCategory(calendarTime.toConfirm);
+  const dayGoalsByCategory = sumByCategory(typed);
+  // ahead: all calendar time not done yet (to confirm + planned); scheduled: the planned part
+  const calendarOf = (categoryId: string) => {
+    const waiting = waitingByCategory.get(categoryId) ?? 0;
+    const scheduled = plannedByCategory.get(categoryId) ?? 0;
+    return { waiting, scheduled, ahead: waiting + scheduled, dayGoals: dayGoalsByCategory.get(categoryId) ?? 0 };
+  };
 
   // This week's goals, in category order: goals first, then limits
   const goalRows = (goalsResult.data ?? [])
@@ -123,8 +101,7 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
         goal,
         isLimit: direction === "at_most",
         done: doneByCategory.get(category.id) ?? 0,
-        ahead: aheadByCategory.get(category.id) ?? 0,
-        scheduled: scheduledByCategory.get(category.id) ?? 0,
+        ...calendarOf(category.id),
         order: categories.indexOf(category),
       };
     })
@@ -143,8 +120,7 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
     .map((category) => ({
       ...category,
       done: doneByCategory.get(category.id) ?? 0,
-      ahead: aheadByCategory.get(category.id) ?? 0,
-      scheduled: scheduledByCategory.get(category.id) ?? 0,
+      ...calendarOf(category.id),
     }))
     .filter((row) => row.done > 0.005 || row.ahead > 0.005);
   const noGoalScale = Math.max(0, ...noGoalRows.map((row) => row.done + row.ahead));
@@ -264,16 +240,8 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
     )
     .map((category) => ({
       ...category,
-      // With time on the calendar today (ahead, or passed and still to confirm), at least done
-      // plus that time, so the bar fits it. Done time alone isn't a plan.
-      plan: Math.max(
-        plans[`${category.id}:${week.today}`] ?? 0,
-        (scheduledToday.get(category.id) ?? 0) + (waitingToday.get(category.id) ?? 0) > 0
-          ? (actual[`${category.id}:${week.today}`] ?? 0) +
-              (scheduledToday.get(category.id) ?? 0) +
-              (waitingToday.get(category.id) ?? 0)
-          : 0
-      ),
+      // The day goal (typed); calendar time is shown against it, never merged in
+      plan: plans[`${category.id}:${week.today}`] ?? 0,
       done: actual[`${category.id}:${week.today}`] ?? 0,
       scheduled: scheduledToday.get(category.id) ?? 0,
       // Passed Plan blocks still to confirm (dashed in the bar)
@@ -289,8 +257,8 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
     todayDay.startMs,
     todayDay.endMs
   );
-  // The day's plan, all categories added up (the same numbers as the rows)
-  const plannedToday = todayRows.reduce((sum, row) => sum + row.plan, 0);
+  // Today's planned time still ahead, all categories added up (the same numbers as the rows)
+  const plannedToday = todayRows.reduce((sum, row) => sum + row.scheduled, 0);
 
   // Needs attention: only things you can act on
   const weekStillOpen = week.days[week.days.length - 1].date >= week.today;
@@ -315,7 +283,7 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
   const linkClass = "shrink-0 text-sm font-medium text-accent hover:underline";
 
   // The legend lists only what the bars below actually show (nothing is missed mid-week)
-  const anyPlanned = [...goalRows, ...noGoalRows].some((row) => row.ahead - row.scheduled > 0.005);
+  const anyWaiting = [...goalRows, ...noGoalRows].some((row) => row.waiting > 0.005);
   const anyOnCalendar = [...goalRows, ...noGoalRows].some((row) => row.scheduled > 0.005);
   const anyOver = goalRows.some((row) => row.isLimit && row.done > row.goal + 0.005);
   // A Today row: the whole row is a link to Plan, Day, with a light background on hover
@@ -325,8 +293,8 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-stone-500">
       {[
         { label: "Done", style: { background: LEGEND_COLOR }, show: true },
-        { label: "On your calendar", style: calendarStyle(LEGEND_COLOR), show: anyOnCalendar },
-        { label: "Plan", style: { background: "#d6d3d1" }, show: anyPlanned },
+        { label: "To confirm", style: { border: `1.5px dashed ${LEGEND_COLOR}` }, show: anyWaiting },
+        { label: "Planned", style: calendarStyle(LEGEND_COLOR), show: anyOnCalendar },
         { label: "Over a limit", style: { background: stripeOf(LEGEND_COLOR) }, show: anyOver },
       ]
         .filter((item) => item.show)
@@ -396,10 +364,9 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                 <h3 className="text-xs font-medium text-stone-500">By category</h3>
               <ul className="mt-1 space-y-1">
                 {todayRows.map((row) => {
-                  const past = row.done - row.plan;
-                  // No plan for today (often a limit, or a category without goals): just today's
+                  // Nothing on the calendar still to come (often a limit): just today's done
                   // hours, and for a limit past its weekly limit, how far over
-                  if (row.plan === 0) {
+                  if (row.waiting + row.scheduled <= 0.005) {
                     const weekOver = row.limit ? row.limit.done - row.limit.goal : 0;
                     return (
                       <li key={row.id}>
@@ -428,20 +395,20 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                             <span className="truncate">{row.name}</span>
                           </span>
                           <span className="shrink-0 tabular-nums text-stone-500">
-                            <span className="font-semibold text-stone-900">{formatHours(row.done)}</span> done of{" "}
-                            {formatHours(row.plan)} today
-                            {row.isLimit && past > 0.005 && <> · {formatHours(past)} over</>}
+                            <span className="font-semibold text-stone-900">{formatHours(row.done)}</span> done
+                            {row.waiting > 0.005 && <> · {formatHours(row.waiting)} to confirm</>} ·{" "}
+                            {formatHours(row.scheduled)} planned
                             <span aria-hidden="true" className="ml-1.5 text-stone-400">›</span>
                           </span>
                         </span>
-                        {/* No tick: the bar ends at the day's plan. On the This week card a tick
-                            means a goal, so it isn't used for a plan here. */}
+                        {/* Today's calendar time: done, to confirm, planned. No tick here: the
+                            day goal lives on Plan, Day. */}
                         <GoalMeter
                           className="mt-2"
                           color={row.color}
                           done={row.done}
-                          toConfirm={Math.min(row.waiting, Math.max(0, row.plan - row.done))}
-                          ahead={Math.max(0, row.plan - row.done - row.waiting)}
+                          toConfirm={row.waiting}
+                          ahead={row.scheduled}
                           scheduled={row.scheduled}
                           target={null}
                         />
@@ -567,10 +534,11 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                         over > 0.005
                           ? `${formatHours(over)} over`
                           : row.ahead > 0.005
-                            ? `Done + plan: ${formatHours(total)}`
+                            ? `Done + planned: ${formatHours(total)}`
                             : `${formatHours(row.done)} done`;
                       const note = [
-                        `${row.isLimit ? "limit" : "goal"} ${formatHours(row.goal)}`,
+                        `${row.isLimit ? "limit" : "week goal"} ${formatHours(row.goal)}`,
+                        !row.isLimit && row.dayGoals > 0.005 ? `daily goals total ${formatHours(row.dayGoals)}` : null,
                         over > 0.005 || row.ahead > 0.005 ? `${formatHours(row.done)} done` : null,
                       ]
                         .filter(Boolean)
@@ -592,8 +560,9 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                             headroom
                             color={row.color}
                             done={row.done}
-                            ahead={row.ahead}
-                            scheduled={row.scheduled}
+                            toConfirm={row.isLimit ? 0 : row.waiting}
+                            ahead={row.isLimit ? 0 : row.scheduled}
+                            scheduled={row.isLimit ? 0 : row.scheduled}
                             target={row.goal}
                             isLimit={row.isLimit}
                           />
@@ -619,7 +588,7 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                           </span>
                           <span className="shrink-0 font-medium tabular-nums">
                             {row.ahead > 0.005
-                              ? `Done + plan: ${formatHours(row.done + row.ahead)}`
+                              ? `Done + planned: ${formatHours(row.done + row.ahead)}`
                               : `${formatHours(row.done)} done`}
                           </span>
                         </div>
@@ -631,15 +600,16 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                           }, no goal`}
                         >
                           <div style={{ width: `${(row.done / noGoalScale) * 100}%`, backgroundColor: row.color }} />
-                          <div
-                            style={{ width: `${(Math.min(row.scheduled, row.ahead) / noGoalScale) * 100}%`, ...calendarStyle(row.color) }}
-                          />
-                          <div
-                            style={{
-                              width: `${(Math.max(0, row.ahead - row.scheduled) / noGoalScale) * 100}%`,
-                              backgroundColor: "#d6d3d1",
-                            }}
-                          />
+                          {row.waiting > 0.005 && (
+                            <div
+                              style={{
+                                width: `${(row.waiting / noGoalScale) * 100}%`,
+                                border: `1.5px dashed ${row.color}`,
+                                boxSizing: "border-box",
+                              }}
+                            />
+                          )}
+                          <div style={{ width: `${(row.scheduled / noGoalScale) * 100}%`, ...calendarStyle(row.color) }} />
                         </div>
                         {row.ahead > 0.005 && (
                           <p className="mt-1.5 text-xs tabular-nums text-stone-500">{formatHours(row.done)} done</p>
