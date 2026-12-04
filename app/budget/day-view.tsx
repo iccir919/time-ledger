@@ -77,9 +77,11 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
         (scheduled[block.categoryId] ?? 0) + hoursInside(doneEnd, block.endMs, day.startMs, day.endMs);
     } else if (block.kind === "plan") {
       const hours = hoursInside(block.startMs, block.endMs, day.startMs, day.endMs);
-      // Still ahead: a block not started yet, or the rest of one under way now
-      scheduled[block.categoryId] =
-        (scheduled[block.categoryId] ?? 0) + hoursInside(Math.max(block.startMs, now), block.endMs, day.startMs, day.endMs);
+      // Still ahead: a block not started yet, or one under way (all of it until it ends: it
+      // isn't done until it's confirmed)
+      if (block.endMs > now) {
+        scheduled[block.categoryId] = (scheduled[block.categoryId] ?? 0) + hours;
+      }
       // Passed and not confirmed yet
       if (confirmIds.has(block.id)) {
         waiting[block.categoryId] = (waiting[block.categoryId] ?? 0) + hours;

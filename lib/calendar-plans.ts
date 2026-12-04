@@ -7,8 +7,8 @@ import { getWeek } from "@/lib/week";
 // Time on the calendar that isn't done yet, per category per day ("<categoryId>:<date>"), for
 // a week or a month's weeks. Day goals (the hours typed) are measured against it; it's never
 // merged with them.
-// - planned: still ahead. Plan blocks not started yet (or the rest of one under way), and the
-//   part of events on your other calendars that hasn't happened yet.
+// - planned: still ahead. Plan blocks not started yet or under way (all of a block under way
+//   until it ends), and the part of events on your other calendars that hasn't happened yet.
 // - toConfirm: Plan blocks from this week that ended and haven't been answered (Done or
 //   Didn't happen) yet. Once answered they leave: Done time counts as done through its copy on
 //   the Log calendar, and Didn't happen counts as nothing.
@@ -81,14 +81,9 @@ export async function loadCalendarTime(range: {
     const startMs = Date.parse(block.startAt);
     const endMs = Date.parse(block.endAt);
     if (endMs > now) {
-      // Still ahead, or the rest of one under way
-      add(
-        planned,
-        hoursByDay(
-          [{ categoryId, startAt: new Date(Math.max(startMs, now)).toISOString(), endAt: block.endAt }],
-          range.days
-        ).total
-      );
+      // Still ahead, or under way: all of it stays planned until it ends (it isn't done until
+      // it's confirmed, so the part already passed doesn't drop out)
+      add(planned, hoursByDay([{ categoryId, startAt: block.startAt, endAt: block.endAt }], range.days).total);
     } else if (!answered.has(block.id) && startMs >= weekStart) {
       add(toConfirm, hoursByDay([{ categoryId, startAt: block.startAt, endAt: block.endAt }], range.days).total);
     }

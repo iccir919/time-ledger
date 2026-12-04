@@ -203,10 +203,8 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
         over: isOver,
       });
     } else if (endMs > now) {
-      // A Plan calendar block still ahead, or the rest of one under way now
-      const aheadStart = Math.max(startMs, now);
-      // Drawn whole, from its start: it isn't done until it's confirmed, so its passed part
-      // stays part of the outlined block (the bars count only the part still ahead)
+      // A Plan calendar block still ahead, or under way now: drawn and counted whole until it
+      // ends, since it isn't done until it's confirmed
       stripBlocks.push({ ...base, startMs, endMs, ahead: true });
       dayEvents.push({
         ...base,
@@ -218,7 +216,7 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
         over: false,
       });
       if (block.categoryId) {
-        scheduledToday.set(block.categoryId, (scheduledToday.get(block.categoryId) ?? 0) + (endMs - aheadStart) / HOUR_MS);
+        scheduledToday.set(block.categoryId, (scheduledToday.get(block.categoryId) ?? 0) + hours);
       }
     } else if (confirmById.has(block.id)) {
       // A Plan block whose time passed and isn't confirmed yet: dashed, tap to confirm
