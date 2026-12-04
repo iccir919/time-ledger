@@ -105,9 +105,7 @@ export default function HourLines({
         ? color
         : kind === "stripe"
             ? stripeOf(color)
-            : kind === "planned"
-              ? "#d6d3d1"
-              : "#f5f5f4";
+            : "#f5f5f4";
     return <span className="block h-2 w-3 rounded-sm" style={{ background }} />;
   };
 
