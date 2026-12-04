@@ -1,7 +1,7 @@
 import Link from "next/link";
 import GoalMeter, { calendarStyle, stripeOf } from "@/components/goal-meter";
 import { loadCalendarData } from "@/lib/calendar-data";
-import { loadToConfirm } from "@/lib/plan-confirm";
+import { countedEnd, loadConfirmedLengths, loadToConfirm } from "@/lib/plan-confirm";
 import { clockHours } from "@/lib/clock-time";
 import { directionOf, type GoalDirection } from "@/lib/goals";
 import { formatHours } from "@/lib/hours";
@@ -27,7 +27,7 @@ const LEGEND_COLOR = "#78716c";
 export default async function Overview({ userId, timeZone, week, setupShowing = false }: OverviewProps) {
   const supabase = await createClient();
 
-  const [calendar, goalsResult, nextGoalsResult, eventsResult, trackedResult, dayPlansResult, toConfirm] = await Promise.all([
+  const [calendar, goalsResult, nextGoalsResult, eventsResult, trackedResult, dayPlansResult, toConfirm, confirmedLengths] = await Promise.all([
     // This week's plan blocks and tracked events, plus the categories
     loadCalendarData(userId, timeZone, week),
     supabase.from("weekly_budgets").select("category_id, goal, direction").eq("week_start", week.weekStart),
@@ -49,6 +49,9 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
       .lte("plan_date", week.days[week.days.length - 1].date),
     // Plan blocks whose time passed, waiting for Done or Didn't happen
     loadToConfirm(),
+    // How long confirmed Plan blocks' logged copies are (a block done at another time counts
+    // only for that)
+    loadConfirmedLengths(),
   ]);
 
   for (const result of [goalsResult, eventsResult, dayPlansResult]) {
@@ -79,7 +82,7 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
       .map((block) => ({
         categoryId: block.categoryId,
         startAt: new Date(block.startMs).toISOString(),
-        endAt: new Date(block.endMs).toISOString(),
+        endAt: new Date(countedEnd(block.id, block.startMs, block.endMs, confirmedLengths)).toISOString(),
       })),
     week.days
   ).total;

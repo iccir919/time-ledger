@@ -4,7 +4,7 @@ import { directionOf, type GoalDirection } from "@/lib/goals";
 import { PLAN_CALENDAR_NAME } from "@/lib/plan-calendar";
 import { formatHours } from "@/lib/hours";
 import { doneUntil } from "@/lib/plan-math";
-import { loadToConfirm } from "@/lib/plan-confirm";
+import { countedEnd, loadConfirmedLengths, loadToConfirm } from "@/lib/plan-confirm";
 import { createClient } from "@/lib/supabase/server";
 import type { Week } from "@/lib/week";
 import DayPlan, { type DayPlanRow } from "./day-plan";
@@ -33,13 +33,16 @@ function hoursInside(startMs: number, endMs: number, fromMs: number, toMs: numbe
 // with tracked events and the Plan calendar's blocks.
 export default async function DayView({ userId, timeZone, week, date }: DayViewProps) {
   const supabase = await createClient();
-  const [data, dayPlansResult, goalsResult, toConfirm] = await Promise.all([
+  const [data, dayPlansResult, goalsResult, toConfirm, confirmedLengths] = await Promise.all([
     loadCalendarData(userId, timeZone, week),
     supabase.from("daily_plans").select("category_id, planned_hours").eq("plan_date", date),
     // The week's goals, to tell limits from goals
     supabase.from("weekly_budgets").select("category_id, goal, direction").eq("week_start", week.weekStart),
     // Passed Plan blocks still to confirm, so tapping one offers Done or Didn't happen
     loadToConfirm(),
+    // How long confirmed Plan blocks' logged copies are (a block done at another time counts
+    // only for that)
+    loadConfirmedLengths(),
   ]);
   if (dayPlansResult.error) {
     throw new Error(dayPlansResult.error.message);
@@ -77,7 +80,12 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
       scheduled[block.categoryId] =
         (scheduled[block.categoryId] ?? 0) + hoursInside(doneEnd, block.endMs, day.startMs, day.endMs);
     } else if (block.kind === "plan") {
-      const hours = hoursInside(block.startMs, block.endMs, day.startMs, day.endMs);
+      const hours = hoursInside(
+        block.startMs,
+        countedEnd(block.id, block.startMs, block.endMs, confirmedLengths),
+        day.startMs,
+        day.endMs
+      );
       onCalendar[block.categoryId] = (onCalendar[block.categoryId] ?? 0) + hours;
       // Still ahead: a block not started yet, or the rest of one under way now
       scheduled[block.categoryId] =

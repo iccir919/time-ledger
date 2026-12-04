@@ -95,9 +95,14 @@ export default function DayPlan({
   // A day's plan: the larger of what's typed and what's on the calendar
   const planOf = (row: DayPlanRow) => Math.max(typedOf(row), row.calendar);
 
+  // A row whose plan couldn't go lower: its Plan calendar time is the least the plan can be
+  const [floorNote, setFloorNote] = useState<string | null>(null);
+
   async function savePlan(row: DayPlanRow, hours: number | null) {
     const before = typedOf(row);
     setError(null);
+    // Typed less than the calendar has: it saves, but the plan stays at the calendar's hours
+    setFloorNote((hours ?? 0) < row.calendar - EPSILON ? row.id : null);
     setTyped((current) => ({ ...current, [row.id]: hours ?? 0 }));
     const result = await saveDayPlan(date, row.id, hours);
     if (result.error) {
@@ -109,6 +114,12 @@ export default function DayPlan({
   // − and + move the plan by 15 minutes
   function stepPlan(row: DayPlanRow, change: number) {
     const next = Math.max(0, Math.round((planOf(row) + change) * 4) / 4);
+    // Already at the calendar's hours: say why instead of saving a number that changes nothing
+    if (change < 0 && next < row.calendar - EPSILON) {
+      setFloorNote(row.id);
+      return;
+    }
+    setFloorNote(null);
     savePlan(row, next === 0 ? null : next);
   }
 
@@ -212,7 +223,10 @@ export default function DayPlan({
               onClick={() => stepPlan(row, -0.25)}
               disabled={plan === 0}
               aria-label={`${row.name}: plan 15 minutes less`}
-              className={`${stepButton} disabled:opacity-40`}
+              // Faded at the Plan calendar's hours (the least the plan can be); a tap there says why
+              className={`${stepButton} disabled:opacity-40 ${
+                row.calendar > EPSILON && plan - 0.25 < row.calendar - EPSILON ? "opacity-40" : ""
+              }`}
             >
               −
             </button>
@@ -253,6 +267,11 @@ export default function DayPlan({
         <div className="mt-1.5 flex min-h-7 items-center justify-between gap-3 text-xs text-stone-500">
           <span className="tabular-nums">{dayText}</span>
         </div>
+        {floorNote === row.id && (
+          <p className="text-xs text-stone-600">
+            {formatHours(row.calendar)} is on your Plan calendar. Remove a block to plan less.
+          </p>
+        )}
       </li>
     );
   };

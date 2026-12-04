@@ -1,11 +1,13 @@
 import "server-only";
 import { loadPlanBlocks, nameKey } from "@/lib/plan-blocks";
+import { countedEnd, loadConfirmedLengths } from "@/lib/plan-confirm";
 import { hoursByDay } from "@/lib/plan-math";
 import { createClient } from "@/lib/supabase/server";
 
 // Hours on the Plan calendar per category per day ("<categoryId>:<date>"), for a week or a
 // month's weeks. A block counts for the category whose name matches its title; blocks that
-// match none are left out. Empty when there's no Plan calendar, or Google can't be reached.
+// match none are left out. A block confirmed as Done at another time counts only for what was
+// done. Empty when there's no Plan calendar, or Google can't be reached.
 // Together with the hours typed, this gives each day's plan (see mergePlans).
 export async function loadCalendarPlans(range: {
   start: Date;
@@ -24,7 +26,11 @@ export async function loadCalendarPlans(range: {
     return {};
   }
 
-  const { blocks } = await loadPlanBlocks(userId, planCalendarId, range);
+  const [{ blocks }, lengths] = await Promise.all([
+    loadPlanBlocks(userId, planCalendarId, range),
+    // Blocks confirmed at another time count only for what was done
+    loadConfirmedLengths(),
+  ]);
   const idByName = new Map(
     (groups ?? []).flatMap((group) => group.categories.map((category) => [nameKey(category.name), category.id] as const))
   );
@@ -33,7 +39,7 @@ export async function loadCalendarPlans(range: {
     blocks.map((block) => ({
       categoryId: idByName.get(nameKey(block.title)) ?? null,
       startAt: block.startAt,
-      endAt: block.endAt,
+      endAt: new Date(countedEnd(block.id, Date.parse(block.startAt), Date.parse(block.endAt), lengths)).toISOString(),
     })),
     range.days
   ).total;
