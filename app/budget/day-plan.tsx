@@ -185,8 +185,8 @@ export default function DayPlan({
     const waiting = row.toConfirm;
     const planned = row.scheduled;
     const total = row.done + waiting + planned;
-    // Facts only: "5h done · 0.5h planned · 5.5h done + planned · 6h goal", with "· 1h to
-    // confirm" after done when some is waiting
+    // Facts only: "5h done · 0.5h planned · 5.5h done + planned", with "· 1h to confirm" after
+    // done when some is waiting (the goal is labelled next to its box)
     const dayText =
       plan === 0 && total <= EPSILON
         ? "Nothing planned"
@@ -195,7 +195,6 @@ export default function DayPlan({
             waiting > EPSILON ? `${formatHours(waiting)} to confirm` : null,
             `${formatHours(planned)} planned`,
             `${formatHours(total)} done + planned`,
-            plan > 0 ? `${formatHours(plan)} goal` : null,
           ]
             .filter(Boolean)
             .join(" · ");
@@ -205,6 +204,7 @@ export default function DayPlan({
         <div className="flex items-center justify-between gap-3">
           {nameOf(row)}
           <span className="flex shrink-0 items-center gap-1.5">
+            <span className="mr-1 text-xs text-stone-500">{state === "today" ? "Today's goal" : "Day goal"}</span>
             <button
               type="button"
               onClick={() => stepPlan(row, -0.25)}

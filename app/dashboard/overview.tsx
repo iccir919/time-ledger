@@ -362,9 +362,9 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                 <h3 className="text-xs font-medium text-stone-500">By category</h3>
               <ul className="mt-1 space-y-1">
                 {todayRows.map((row) => {
-                  // Nothing on the calendar still to come (often a limit): just today's done
-                  // hours, and for a limit past its weekly limit, how far over
-                  if (row.waiting + row.scheduled <= 0.005) {
+                  // No day goal and nothing on the calendar still to come (often a limit): just
+                  // today's done hours, and for a limit past its weekly limit, how far over
+                  if (row.plan <= 0.005 && row.waiting + row.scheduled <= 0.005) {
                     const weekOver = row.limit ? row.limit.done - row.limit.goal : 0;
                     return (
                       <li key={row.id}>
@@ -394,13 +394,13 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                           </span>
                           <span className="shrink-0 tabular-nums text-stone-500">
                             <span className="font-semibold text-stone-900">{formatHours(row.done)}</span> done
-                            {row.waiting > 0.005 && <> · {formatHours(row.waiting)} to confirm</>} ·{" "}
-                            {formatHours(row.scheduled)} planned
+                            {row.waiting > 0.005 && <> · {formatHours(row.waiting)} to confirm</>}
+                            {row.scheduled > 0.005 && <> · {formatHours(row.scheduled)} planned</>}
+                            {row.plan > 0.005 && <> · {formatHours(row.plan)} goal</>}
                             <span aria-hidden="true" className="ml-1.5 text-stone-400">›</span>
                           </span>
                         </span>
-                        {/* Today's calendar time: done, to confirm, planned. No tick here: the
-                            day goal lives on Plan, Day. */}
+                        {/* Today's calendar time: done, to confirm, planned; the tick is today's goal */}
                         <GoalMeter
                           className="mt-2"
                           color={row.color}
@@ -408,7 +408,7 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                           toConfirm={row.waiting}
                           ahead={row.scheduled}
                           scheduled={row.scheduled}
-                          target={null}
+                          target={row.plan > 0.005 ? row.plan : null}
                         />
                       </Link>
                     </li>
