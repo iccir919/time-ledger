@@ -190,16 +190,17 @@ export default function DayPlan({
   };
 
   // A goal (or a category without one) today or later: the plan to change with − and +, the
-  // bar, then what's done and still to go today
+  // bar of calendar time against it, then the numbers behind the bar
   const editableRow = (row: DayPlanRow) => {
     const plan = planOf(row);
-    const left = Math.max(0, plan - row.done);
-    // Passed Plan blocks still to confirm come first (dashed), then what's still ahead
-    const waiting = Math.min(row.toConfirm, left);
-    const ahead = left - waiting;
-    const onCalendar = Math.min(row.scheduled, ahead);
-    // About this day only: "1h done · 0.5h to confirm · 2h to go", "3h done · plan met", or
-    // "Nothing planned"
+    // The bar is only time on the calendar: done, passed Plan blocks still to confirm (dashed),
+    // and planned blocks still ahead (outlined). The tick is the day's plan, so a gap before it
+    // is plan that isn't on the calendar yet.
+    const waiting = row.toConfirm;
+    const planned = row.scheduled;
+    const total = row.done + waiting + planned;
+    // Facts only: "5h done · 0.5h planned · 5.5h of 6h", with "· 1h to confirm" when some is
+    // waiting; "Nothing planned" or just "1h done" without a plan
     const dayText =
       plan === 0
         ? row.done > EPSILON
@@ -208,7 +209,8 @@ export default function DayPlan({
         : [
             `${formatHours(row.done)} done`,
             waiting > EPSILON ? `${formatHours(waiting)} to confirm` : null,
-            ahead > EPSILON ? `${formatHours(ahead)} to go` : waiting > EPSILON ? null : "plan met",
+            `${formatHours(planned)} planned`,
+            `${formatHours(total)} of ${formatHours(plan)}`,
           ]
             .filter(Boolean)
             .join(" · ");
@@ -258,8 +260,8 @@ export default function DayPlan({
             color={row.color}
             done={row.done}
             toConfirm={waiting}
-            ahead={ahead}
-            scheduled={onCalendar}
+            ahead={planned}
+            scheduled={planned}
             target={plan > 0 ? plan : null}
           />
         )}
