@@ -3,10 +3,13 @@ import AppHeader from "@/components/app-header";
 import ReconnectGoogle from "@/components/reconnect-google";
 import { createClient } from "@/lib/supabase/server";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
+import { loadPlanRates, loadWeekGoals } from "@/lib/trend-goals";
 import { loadTrends } from "@/lib/trends";
 import { loadWeekPlan } from "@/lib/week-plan";
 import CategoriesTable from "./categories-table";
 import PatternsCard from "./patterns-card";
+import PlansCard from "./plans-card";
+import WeekGoalsCard from "./week-goals-card";
 import RangePicker from "./range-picker";
 
 type TrendsPageProps = {
@@ -38,6 +41,11 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
     sync?.status === "ok"
       ? await Promise.all([loadTrends(sync.timeZone, range), loadWeekPlan(user.id, sync.timeZone)])
       : [null, null];
+  // Planned blocks that happened, and week goals met, over the same weeks
+  const [planRates, goalRows] =
+    sync?.status === "ok" && trends
+      ? await Promise.all([loadPlanRates(sync.timeZone, trends.weeks), loadWeekGoals(trends.weeks, trends.categories)])
+      : [null, []];
 
   return (
     <div className="min-h-screen">
@@ -76,6 +84,8 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
               weeks={trends.weeks}
               categories={trends.categories}
             />
+            {goalRows.length > 0 && <WeekGoalsCard rows={goalRows} weeks={trends.weeks} />}
+            {planRates && <PlansCard rates={planRates} />}
             <CategoriesTable categories={trends.categories} range={trends.range} thisWeekDone={plan.doneByCategory} />
           </>
         )}
