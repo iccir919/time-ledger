@@ -21,8 +21,8 @@ export default async function Dashboard() {
   const fullName = user.user_metadata.full_name as string | undefined;
   const firstName = fullName?.split(" ")[0] ?? user.email;
 
-  // The "Get set up" steps for new users (null once done or hidden)
-  const setupSteps = await loadSetupSteps();
+  // The "Get set up" card for new users (null once done or hidden)
+  const setup = await loadSetupSteps();
 
   // Pull recent events from Google. If it fails, still show the page.
   let sync: SyncResult | null = null;
@@ -39,7 +39,7 @@ export default async function Dashboard() {
       <main className="mx-auto max-w-5xl px-6 py-12">
         <h1 className="text-2xl font-semibold tracking-tight">Welcome, {firstName}</h1>
 
-        {setupSteps && <SetupCard steps={setupSteps} />}
+        {setup && <SetupCard steps={setup.steps} needsCalendars={setup.needsCalendars} />}
 
         {sync === null && (
           <p className="mt-10 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -54,7 +54,7 @@ export default async function Dashboard() {
             userId={user.id}
             timeZone={sync.timeZone}
             week={getWeek(sync.timeZone)}
-            setupShowing={setupSteps !== null}
+            setupShowing={setup !== null}
           />
         )}
       </main>

@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { createBothCalendars } from "@/app/calendars/actions";
+import { buttonClasses } from "@/components/button";
+import OptionalTag from "@/components/optional-tag";
 import { looksLikeLogCalendar } from "@/lib/log-calendar";
 import { createClient } from "@/lib/supabase/server";
 import { getWeek } from "@/lib/week";
@@ -30,7 +33,7 @@ export async function loadSetupSteps() {
 
   const { data: settings } = await supabase
     .from("user_settings")
-    .select("setup_hidden, time_zone")
+    .select("setup_hidden, time_zone, plan_calendar_id, log_calendar_id")
     .maybeSingle();
   if (settings?.setup_hidden) {
     return null;
@@ -77,10 +80,20 @@ export async function loadSetupSteps() {
     },
   ];
 
-  return steps.every((step) => step.done) ? null : steps;
+  if (steps.every((step) => step.done)) {
+    return null;
+  }
+  // The optional extra at the bottom, until both calendars exist
+  const needsCalendars = !settings?.plan_calendar_id || !settings?.log_calendar_id;
+  return { steps, needsCalendars };
 }
 
-export default function SetupCard({ steps }: { steps: Step[] }) {
+type SetupCardProps = {
+  steps: Step[];
+  needsCalendars: boolean;
+};
+
+export default function SetupCard({ steps, needsCalendars }: SetupCardProps) {
   const doneCount = steps.filter((step) => step.done).length;
   const nextIndex = steps.findIndex((step) => !step.done);
 
@@ -154,15 +167,26 @@ export default function SetupCard({ steps }: { steps: Step[] }) {
         })}
       </ol>
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-stone-100 pt-4">
-        <p className="text-sm text-stone-500">
-          Later, if you like:{" "}
-          <Link href="/calendars" className="text-accent hover:text-accent-hover">
-            Plan and Log calendars
-          </Link>
-          , so you can put time on your calendar from here.
-        </p>
-        <form action={hideSetup}>
+      <div className="mt-4 border-t border-stone-100 pt-4">
+        {/* Not a numbered step: skipping it never leaves setup unfinished */}
+        {needsCalendars && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border border-stone-200 p-3">
+            <div className="min-w-0 flex-1 basis-60">
+              <p className="text-sm font-medium">
+                Plan and Log calendars <OptionalTag />
+              </p>
+              <p className="mt-1 text-sm text-stone-600">
+                Two calendars in your Google account, so you can block out time ahead and log what you
+                did from here. Skip them to just track the calendars you already use.
+              </p>
+            </div>
+            <form action={createBothCalendars} className="shrink-0">
+              <input type="hidden" name="return_to" value="/dashboard" />
+              <button className={buttonClasses("primary")}>Create both</button>
+            </form>
+          </div>
+        )}
+        <form action={hideSetup} className={`flex justify-end ${needsCalendars ? "mt-2" : ""}`}>
           <button type="submit" className="rounded-lg px-2 py-2 text-sm text-stone-500 hover:bg-stone-100 hover:text-stone-800">
             Hide setup
           </button>

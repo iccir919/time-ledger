@@ -6,7 +6,15 @@ import SignInButton from "@/components/sign-in-button";
 import { getGoogleAccessToken, listGoogleCalendars, type GoogleCalendar } from "@/lib/google";
 import { LOG_CALENDAR_NAME, looksLikeLogCalendar } from "@/lib/log-calendar";
 import { looksLikePlanCalendar, PLAN_CALENDAR_NAME } from "@/lib/plan-calendar";
-import { createLogCalendar, createPlanCalendar, deleteLogCalendar, deletePlanCalendar } from "./actions";
+import {
+  createBothCalendars,
+  createLogCalendar,
+  createPlanCalendar,
+  deleteLogCalendar,
+  deletePlanCalendar,
+} from "./actions";
+import OptionalTag from "@/components/optional-tag";
+import { buttonClasses } from "@/components/button";
 import CalendarList, { type CalendarRow } from "./calendar-list";
 
 type CalendarsPageProps = {
@@ -142,11 +150,22 @@ export default async function CalendarsPage({ searchParams }: CalendarsPageProps
         </section>
 
         <section className="mt-12">
-          <h2 className="font-semibold">Time Register&apos;s calendars</h2>
+          <h2 className="font-semibold">
+            Time Register&apos;s calendars <OptionalTag />
+          </h2>
           <p className="mt-1 text-sm leading-relaxed text-stone-600">
             Calendars this app makes in your Google account, so &ldquo;+ Add&rdquo; can put time there.
-            It can only change these, never your others.
+            It can only change these, never your others. Without them, the app still tracks the
+            calendars above.
           </p>
+
+          {/* Neither made yet: one tap for both. Each row below still has its own Create. */}
+          {!planCalendar && !logCalendar && (
+            <form action={createBothCalendars} className="mt-3">
+              <input type="hidden" name="return_to" value="/calendars" />
+              <button className={buttonClasses("primary")}>Create both</button>
+            </form>
+          )}
 
           <div className="mt-3 divide-y divide-stone-100 rounded-xl border border-stone-200 bg-white">
             <AppCalendar

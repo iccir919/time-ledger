@@ -126,18 +126,37 @@ function backTo(formData: FormData, status: string, which: "plan" | "log" = "pla
   return `${url.pathname}${url.search}`;
 }
 
-// Create the "Time Register Plan" calendar in the user's Google account.
-// If it already exists, keep using it instead of making a second one.
-export async function createPlanCalendar(formData: FormData) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+type Supabase = Awaited<ReturnType<typeof createClient>>;
+// "needs_permission": the user hasn't approved the permission to create calendars yet
+type CreateStatus = "created" | "needs_permission";
 
-  if (!user) {
-    return;
+// The saved calendar if it's still in the user's Google account, or a new one with this name.
+// Null when Google needs the user to sign in again or approve the permission.
+async function findOrCreateCalendar(userId: string, existingId: string | null, name: string) {
+  try {
+    return await withGoogleAccessToken(userId, async (accessToken) => {
+      if (existingId) {
+        const calendars = await listGoogleCalendars(accessToken);
+        if (calendars.some((calendar) => calendar.id === existingId)) {
+          return existingId;
+        }
+      }
+
+      const timeZone = await getGoogleTimeZone(accessToken);
+      return await createGoogleCalendar(accessToken, name, timeZone);
+    });
+  } catch (error) {
+    // 403: the user hasn't approved the permission to create calendars yet
+    if (error instanceof GoogleApiError && error.status === 403) {
+      return null;
+    }
+    throw error;
   }
+}
 
+// Set up the "Time Register Plan" calendar in the user's Google account.
+// If it already exists, keep using it instead of making a second one.
+async function setUpPlanCalendar(supabase: Supabase, userId: string): Promise<CreateStatus> {
   const { data: settings, error } = await supabase
     .from("user_settings")
     .select("plan_calendar_id")
@@ -147,32 +166,9 @@ export async function createPlanCalendar(formData: FormData) {
     throw new Error(error.message);
   }
 
-  const existingId = settings?.plan_calendar_id ?? null;
-
-  let calendarId: string | null;
-  try {
-    calendarId = await withGoogleAccessToken(user.id, async (accessToken) => {
-      // Reuse the saved calendar if it's still in the user's Google account
-      if (existingId) {
-        const calendars = await listGoogleCalendars(accessToken);
-        if (calendars.some((calendar) => calendar.id === existingId)) {
-          return existingId;
-        }
-      }
-
-      const timeZone = await getGoogleTimeZone(accessToken);
-      return await createGoogleCalendar(accessToken, PLAN_CALENDAR_NAME, timeZone);
-    });
-  } catch (error) {
-    // 403: the user hasn't approved the permission to create calendars yet
-    if (error instanceof GoogleApiError && error.status === 403) {
-      redirect(backTo(formData, "needs_permission"));
-    }
-    throw error;
-  }
-
+  const calendarId = await findOrCreateCalendar(userId, settings?.plan_calendar_id ?? null, PLAN_CALENDAR_NAME);
   if (!calendarId) {
-    redirect(backTo(formData, "needs_permission"));
+    return "needs_permission";
   }
 
   const { error: saveError } = await supabase
@@ -193,12 +189,82 @@ export async function createPlanCalendar(formData: FormData) {
     throw new Error(saveError.message);
   }
 
-  await supabase.from("plan_blocks").delete().eq("user_id", user.id);
-  await syncPlanBlocks(user.id);
+  await supabase.from("plan_blocks").delete().eq("user_id", userId);
+  await syncPlanBlocks(userId);
+  return "created";
+}
 
-  revalidatePath("/calendars");
-  revalidatePath("/budget");
-  redirect(backTo(formData, "created"));
+// Set up the "Time Register Log" calendar in the user's Google account, for done time logged
+// in the app, and track it so its events count. If it already exists, keep using it.
+async function setUpLogCalendar(supabase: Supabase, userId: string): Promise<CreateStatus> {
+  const { data: settings, error } = await supabase
+    .from("user_settings")
+    .select("log_calendar_id")
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const existingId = settings?.log_calendar_id ?? null;
+  const calendarId = await findOrCreateCalendar(userId, existingId, LOG_CALENDAR_NAME);
+  if (!calendarId) {
+    return "needs_permission";
+  }
+
+  const { error: saveError } = await supabase
+    .from("user_settings")
+    .upsert(
+      { log_calendar_id: calendarId, updated_at: new Date().toISOString() },
+      { onConflict: "user_id" }
+    );
+
+  if (saveError) {
+    throw new Error(saveError.message);
+  }
+
+  // An old Log calendar that was deleted in Google: stop tracking it (its saved events go with it)
+  if (existingId && existingId !== calendarId) {
+    const { error: oldError } = await supabase
+      .from("tracked_calendars")
+      .delete()
+      .eq("google_calendar_id", existingId);
+    if (oldError) {
+      throw new Error(oldError.message);
+    }
+  }
+
+  // Track it, so time logged in it counts as done
+  const { error: trackError } = await supabase
+    .from("tracked_calendars")
+    .upsert(
+      { google_calendar_id: calendarId, name: LOG_CALENDAR_NAME },
+      { onConflict: "user_id,google_calendar_id" }
+    );
+
+  if (trackError) {
+    throw new Error(trackError.message);
+  }
+  // Bring its events in on the next sync, even if one just ran
+  await syncSoon(userId);
+  return "created";
+}
+
+// Create the Plan calendar, then go back to the form's return_to (or the Calendars page)
+export async function createPlanCalendar(formData: FormData) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return;
+  }
+
+  const status = await setUpPlanCalendar(supabase, user.id);
+  revalidateEverywhere();
+  // The Calendars page is the one that explains a missing permission
+  redirect(status === "created" ? backTo(formData, status) : "/calendars?plan=needs_permission");
 }
 
 // Delete the Plan calendar and all its blocks from Google, then forget it
@@ -273,9 +339,7 @@ export async function deletePlanCalendar() {
   redirect("/calendars?plan=deleted");
 }
 
-// Create the "Time Register Log" calendar in the user's Google account, for done time logged
-// in the app, and track it so its events count. If it already exists, keep using it.
-// Goes back to the form's return_to (the Plan page's setup card), or the Calendars page.
+// Create the Log calendar, then go back to the form's return_to (or the Calendars page)
 export async function createLogCalendar(formData: FormData) {
   const supabase = await createClient();
   const {
@@ -286,83 +350,33 @@ export async function createLogCalendar(formData: FormData) {
     return;
   }
 
-  const { data: settings, error } = await supabase
-    .from("user_settings")
-    .select("log_calendar_id")
-    .maybeSingle();
+  const status = await setUpLogCalendar(supabase, user.id);
+  revalidateEverywhere();
+  redirect(status === "created" ? backTo(formData, status, "log") : "/calendars?log=needs_permission");
+}
 
-  if (error) {
-    throw new Error(error.message);
+// "Create both": the Plan calendar, then the Log calendar, reusing either if it already exists.
+// If Google needs permission first, go to the Calendars page, which explains it.
+export async function createBothCalendars(formData: FormData) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return;
   }
 
-  const existingId = settings?.log_calendar_id ?? null;
+  const planStatus = await setUpPlanCalendar(supabase, user.id);
+  const logStatus = planStatus === "created" ? await setUpLogCalendar(supabase, user.id) : planStatus;
+  revalidateEverywhere();
 
-  let calendarId: string | null;
-  try {
-    calendarId = await withGoogleAccessToken(user.id, async (accessToken) => {
-      // Reuse the saved calendar if it's still in the user's Google account
-      if (existingId) {
-        const calendars = await listGoogleCalendars(accessToken);
-        if (calendars.some((calendar) => calendar.id === existingId)) {
-          return existingId;
-        }
-      }
-
-      const timeZone = await getGoogleTimeZone(accessToken);
-      return await createGoogleCalendar(accessToken, LOG_CALENDAR_NAME, timeZone);
-    });
-  } catch (error) {
-    // 403: the user hasn't approved the permission to create calendars yet
-    if (error instanceof GoogleApiError && error.status === 403) {
-      redirect("/calendars?log=needs_permission");
-    }
-    throw error;
+  if (logStatus === "needs_permission") {
+    redirect("/calendars?plan=needs_permission");
   }
-
-  if (!calendarId) {
-    redirect("/calendars?log=needs_permission");
-  }
-
-  const { error: saveError } = await supabase
-    .from("user_settings")
-    .upsert(
-      { log_calendar_id: calendarId, updated_at: new Date().toISOString() },
-      { onConflict: "user_id" }
-    );
-
-  if (saveError) {
-    throw new Error(saveError.message);
-  }
-
-  // An old Log calendar that was deleted in Google: stop tracking it (its saved events go with it)
-  if (existingId && existingId !== calendarId) {
-    const { error: oldError } = await supabase
-      .from("tracked_calendars")
-      .delete()
-      .eq("google_calendar_id", existingId);
-    if (oldError) {
-      throw new Error(oldError.message);
-    }
-  }
-
-  // Track it, so time logged in it counts as done
-  const { error: trackError } = await supabase
-    .from("tracked_calendars")
-    .upsert(
-      { google_calendar_id: calendarId, name: LOG_CALENDAR_NAME },
-      { onConflict: "user_id,google_calendar_id" }
-    );
-
-  if (trackError) {
-    throw new Error(trackError.message);
-  }
-  // Bring its events in on the next sync, even if one just ran
-  await syncSoon(user.id);
-
-  revalidatePath("/calendars");
-  revalidatePath("/budget");
-  revalidatePath("/dashboard");
-  redirect(backTo(formData, "created", "log"));
+  const back = new URL(backTo(formData, "created"), "http://localhost");
+  back.searchParams.set("log", "created");
+  redirect(`${back.pathname}${back.search}`);
 }
 
 // Delete the Log calendar and everything logged in it from Google, stop tracking it,
