@@ -3,27 +3,23 @@
 import Link from "next/link";
 import { formatHours } from "@/lib/hours";
 import type { RangeKey, TrendCategory } from "@/lib/trends";
-import type { WeekPlan } from "@/lib/week-plan";
-import { useShowPlanned } from "./use-show-planned";
 
 // Category, This week, Weekly avg, Share, When. When gets the most room, with extra space before it.
 const COLUMNS = "grid-cols-[minmax(0,1fr)_7rem_6rem_4rem_minmax(0,2.2fr)]";
 
 // Each category's time this week (next to its weekly average, for comparing), its share of
 // all tracked time, and when in the day it happens (a small strip, midnight to midnight, with
-// one shared axis under the table). With "Done + planned" on, this week adds what's planned.
-// A row opens that category's own page.
+// one shared axis under the table). A row opens that category's own page.
 export default function CategoriesTable({
   categories,
   range,
-  plan,
+  thisWeekDone,
 }: {
   categories: TrendCategory[];
   range: RangeKey;
-  plan: WeekPlan;
+  // Done hours this week, by category id
+  thisWeekDone: Record<string, number>;
 }) {
-  const { showPlanned } = useShowPlanned();
-
   // One bar per hour of the day; taller where more of the category happens
   const whenStrip = (category: TrendCategory) => {
     const peak = Math.max(...category.hourMinutes);
@@ -51,10 +47,6 @@ export default function CategoriesTable({
       <span>12a</span>
     </span>
   );
-  const thisWeekOf = (category: TrendCategory) => ({
-    done: plan.doneByCategory[category.id] ?? 0,
-    planned: (plan.aheadByCategory[category.id] ?? []).reduce((sum, hours) => sum + hours, 0),
-  });
 
   return (
     <section className="mt-6 rounded-xl border border-stone-200 bg-white p-4 sm:p-5">
@@ -71,7 +63,7 @@ export default function CategoriesTable({
         </div>
 
         {categories.map((category) => {
-          const thisWeek = thisWeekOf(category);
+          const done = thisWeekDone[category.id] ?? 0;
           return (
             <Link
               key={category.id}
@@ -83,10 +75,7 @@ export default function CategoriesTable({
                 <span className="truncate">{category.name}</span>
               </span>
               <span className="text-right tabular-nums leading-tight">
-                {thisWeek.done > 0 ? formatHours(thisWeek.done) : <span className="text-stone-300">–</span>}
-                {showPlanned && thisWeek.planned > 0 && (
-                  <span className="block text-[11px] text-stone-400">+{formatHours(thisWeek.planned)} planned</span>
-                )}
+                {done > 0 ? formatHours(done) : <span className="text-stone-300">–</span>}
               </span>
               <span className="text-right tabular-nums">{formatHours(category.weeklyAverage)}</span>
               <span className="text-right tabular-nums text-stone-500">{Math.round(category.share * 100)}%</span>
@@ -104,7 +93,7 @@ export default function CategoriesTable({
           under it, then the When strip across the full width. */}
       <div className="mt-2 sm:hidden">
         {categories.map((category) => {
-          const thisWeek = thisWeekOf(category);
+          const done = thisWeekDone[category.id] ?? 0;
           return (
             <Link
               key={category.id}
@@ -117,17 +106,12 @@ export default function CategoriesTable({
                   <span className="truncate font-medium">{category.name}</span>
                 </span>
                 <span className="shrink-0 text-right text-sm tabular-nums">
-                  {thisWeek.done > 0 ? formatHours(thisWeek.done) : <span className="text-stone-300">–</span>}
+                  {done > 0 ? formatHours(done) : <span className="text-stone-300">–</span>}
                   <span className="text-stone-400"> this week</span>
                 </span>
               </span>
-              <span className="mt-0.5 flex justify-between gap-3 pl-4.5 text-xs text-stone-500">
-                <span className="tabular-nums">
-                  {formatHours(category.weeklyAverage)} a week on average · {Math.round(category.share * 100)}%
-                </span>
-                {showPlanned && thisWeek.planned > 0 && (
-                  <span className="shrink-0 tabular-nums text-stone-400">+{formatHours(thisWeek.planned)} planned</span>
-                )}
+              <span className="mt-0.5 block pl-4.5 text-xs tabular-nums text-stone-500">
+                {formatHours(category.weeklyAverage)} a week on average · {Math.round(category.share * 100)}%
               </span>
               <span className="mt-2 block pl-4.5">{whenStrip(category)}</span>
               <span className="mt-1 block pl-4.5 text-[11px] text-stone-400">{axis}</span>

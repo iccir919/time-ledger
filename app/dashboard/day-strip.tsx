@@ -146,6 +146,8 @@ function Strip({
           const style = {
             left: left(block.start),
             width: width(block.start, block.end),
+            // A 15-minute block is only a few pixels across a whole day, so never narrower than 6px
+            minWidth: 6,
             top: `${(lane / count) * 100}%`,
             height: `${100 / count}%`,
             ...corners(block),

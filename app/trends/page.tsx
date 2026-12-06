@@ -7,7 +7,6 @@ import { loadTrends } from "@/lib/trends";
 import { loadWeekPlan } from "@/lib/week-plan";
 import CategoriesTable from "./categories-table";
 import PatternsCard from "./patterns-card";
-import PlannedToggle from "./planned-toggle";
 import RangePicker from "./range-picker";
 
 type TrendsPageProps = {
@@ -34,7 +33,7 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
   }
 
   const { range } = await searchParams;
-  // The range's history, and this week's done and planned time (for "Done + planned")
+  // The range's history, and this week's done time (for the table's This week)
   const [trends, plan] =
     sync?.status === "ok"
       ? await Promise.all([loadTrends(sync.timeZone, range), loadWeekPlan(user.id, sync.timeZone)])
@@ -51,10 +50,7 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
             <p className="mt-2 text-stone-600">Where your time goes, and when.</p>
           </div>
           {trends && (
-            <div className="flex flex-wrap gap-2">
-              <PlannedToggle />
-              <RangePicker ranges={trends.ranges} current={trends.range} basePath="/trends" />
-            </div>
+            <RangePicker ranges={trends.ranges} current={trends.range} basePath="/trends" />
           )}
         </div>
 
@@ -79,9 +75,8 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
               days={trends.days}
               weeks={trends.weeks}
               categories={trends.categories}
-              plan={plan}
             />
-            <CategoriesTable categories={trends.categories} range={trends.range} plan={plan} />
+            <CategoriesTable categories={trends.categories} range={trends.range} thisWeekDone={plan.doneByCategory} />
           </>
         )}
       </main>
