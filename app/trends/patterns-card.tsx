@@ -3,13 +3,15 @@
 import { useState } from "react";
 import { overlapNote } from "@/lib/clock-time";
 import { formatHours } from "@/lib/hours";
+import { niceScale, pickLabels } from "@/lib/chart-scale";
 import type { TrendCategory, TrendDay, TrendWeek } from "@/lib/trends";
 
-type View = "days" | "weeks" | "weekdays" | "hours";
+type View = "days" | "weeks" | "months" | "weekdays" | "hours";
 
 const VIEWS: { key: View; label: string }[] = [
   { key: "days", label: "Days" },
   { key: "weeks", label: "Weeks" },
+  { key: "months", label: "Months" },
   { key: "weekdays", label: "Weekdays" },
   { key: "hours", label: "Hours" },
 ];
@@ -19,8 +21,9 @@ const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 // How much history an average line needs before it means something
 const MIN_DAYS_FOR_AVERAGE = 7;
 const MIN_WEEKS_FOR_AVERAGE = 2;
+const MIN_MONTHS_FOR_AVERAGE = 2;
 
-const CHART_HEIGHT = 200;
+const CHART_HEIGHT = 220;
 
 type PatternsCardProps = {
   periodLabel: string;
@@ -31,14 +34,34 @@ type PatternsCardProps = {
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
-// One card, four ways to look at the same time: each day, each week, the average weekday,
-// and the average day hour by hour. Every view is stacked by category color. Done time only.
+// One bar of a chart: its hours by category (in the order of the categories shown)
+type Bar = {
+  key: string;
+  // Under the bar, when there's room for it
+  label: string;
+  // For the hover text: "Nov 23", "Today (so far)"
+  title: string;
+  values: number[];
+  // The real total, when it's less than the categories added up (overlaps counted once)
+  clock?: number;
+  overlap?: number;
+  current?: boolean;
+  // A bar with no data at all ("No Mon yet")
+  empty?: boolean;
+};
+
+// One card, five ways to look at the same done time: each day, week and month, the average
+// weekday, and the average day hour by hour. Every view is stacked bars by category color,
+// with an axis. Tapping a category in the legend shows just that one; tap it again for all.
 export default function PatternsCard({ periodLabel, days, weeks, categories }: PatternsCardProps) {
   const [view, setView] = useState<View>("days");
+  const [only, setOnly] = useState<string | null>(null);
+  const shown = only ? categories.filter((category) => category.id === only) : categories;
 
   const subtitles: Record<View, string> = {
     days: `Hours each day, ${periodLabel}`,
     weeks: `Hours each week, ${periodLabel}`,
+    months: `Hours each month, ${periodLabel}`,
     weekdays: `Average hours on each weekday, ${periodLabel}`,
     hours: `Minutes in each hour of an average day, ${periodLabel}`,
   };
@@ -50,7 +73,7 @@ export default function PatternsCard({ periodLabel, days, weeks, categories }: P
           <h2 className="font-semibold">Patterns</h2>
           <p className="mt-0.5 text-sm text-stone-500">{subtitles[view]}</p>
         </div>
-        <div className="flex rounded-full bg-stone-100 p-1" role="tablist" aria-label="Patterns view">
+        <div className="flex max-w-full overflow-x-auto rounded-full bg-stone-100 p-1" role="tablist" aria-label="Patterns view">
           {VIEWS.map((option) => (
             <button
               key={option.key}
@@ -58,7 +81,7 @@ export default function PatternsCard({ periodLabel, days, weeks, categories }: P
               role="tab"
               aria-selected={view === option.key}
               onClick={() => setView(option.key)}
-              className={`rounded-full px-3 py-1 text-sm transition-colors ${
+              className={`shrink-0 rounded-full px-3 py-1 text-sm transition-colors ${
                 view === option.key ? "bg-white font-medium text-stone-900 shadow-sm" : "text-stone-500 hover:text-stone-800"
               }`}
             >
@@ -69,308 +92,310 @@ export default function PatternsCard({ periodLabel, days, weeks, categories }: P
       </div>
 
       {categories.length > 1 && (
-        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-600">
-          {categories.map((category) => (
-            <span key={category.id} className="flex items-center gap-1.5">
-              <span className="size-2.5 rounded-sm" style={{ backgroundColor: category.color }} />
-              {category.name}
-            </span>
-          ))}
+        <div className="mt-4 flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-stone-600">
+          {categories.map((category) => {
+            const dimmed = only !== null && only !== category.id;
+            return (
+              <button
+                key={category.id}
+                type="button"
+                aria-pressed={only === category.id}
+                onClick={() => setOnly(only === category.id ? null : category.id)}
+                className={`flex items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-stone-100 ${
+                  dimmed ? "opacity-40" : ""
+                } ${only === category.id ? "bg-stone-100 font-medium text-stone-900" : ""}`}
+              >
+                <span className="size-2.5 rounded-sm" style={{ backgroundColor: category.color }} />
+                {category.name}
+              </button>
+            );
+          })}
+          {only !== null && (
+            <button type="button" onClick={() => setOnly(null)} className="px-1.5 py-1 font-medium text-accent hover:text-accent-hover">
+              Show all
+            </button>
+          )}
         </div>
       )}
 
-      <div className="mt-5">
-        {view === "days" && <DaysView days={days} categories={categories} />}
-        {view === "weeks" && <WeeksView weeks={weeks} categories={categories} />}
-        {view === "weekdays" && <WeekdaysView categories={categories} />}
-        {view === "hours" && <HoursView categories={categories} />}
+      <div className="mt-4">
+        {view === "days" && <DaysView days={days} shown={shown} />}
+        {view === "weeks" && <WeeksView weeks={weeks} shown={shown} />}
+        {view === "months" && <MonthsView days={days} shown={shown} />}
+        {view === "weekdays" && <WeekdaysView shown={shown} />}
+        {view === "hours" && <HoursView shown={shown} />}
       </div>
     </section>
   );
 }
 
-// A small line above a chart: "- - - Average day 2h 12m", or why there isn't one yet
-function AverageNote({ label, hours, waiting }: { label: string; hours: number | null; waiting: string }) {
-  return hours === null ? (
-    <p className="mb-2 text-xs text-stone-400">{waiting}</p>
-  ) : (
-    <p className="mb-2 text-xs text-stone-500">
-      <span className="tracking-widest">- - -</span> {label}{" "}
-      <span className="font-medium text-stone-900">{formatHours(hours)}</span>
-    </p>
-  );
-}
-
-// A column of stacked category segments, for the Days and Hours views
-function Column({
-  values,
+// The one chart every view uses: an hours (or minutes) axis with dashed gridlines, stacked
+// bars by category, a label under some bars, and an optional dashed average line
+function StackedBars({
+  bars,
   categories,
-  max,
-  title,
-  unit,
-  clock,
-  overlap = 0,
+  unit = "hours",
+  labels,
+  average = null,
+  averageLabel,
+  waiting,
 }: {
-  values: number[];
+  bars: Bar[];
   categories: TrendCategory[];
-  max: number;
-  title: string;
-  unit: "hours" | "minutes";
-  // The real total (overlaps counted once), when it differs from adding up the categories
-  clock?: number;
-  // Hours when two or more events were going on at once, for the tooltip
-  overlap?: number;
+  unit?: "hours" | "minutes";
+  labels: Set<number>;
+  average?: number | null;
+  averageLabel?: string;
+  // Why there's no average line yet
+  waiting?: string;
 }) {
-  const total = clock ?? sum(values);
   const show = (value: number) => (unit === "hours" ? formatHours(value) : `${Math.round(value)} min`);
+  const heights = bars.map((bar) => sum(bar.values));
+  const { top, step } = niceScale(Math.max(...heights, average ?? 0));
+  const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, index) => index * step);
+  const gap = bars.length > 60 ? "gap-px" : bars.length > 24 ? "gap-0.5" : bars.length > 10 ? "gap-1.5" : "gap-4";
+  // Few bars stay narrow, like in a chart, instead of stretching across the card
+  const barWidth = bars.length <= 10 ? "max-w-16" : "";
 
   return (
-    <div
-      title={`${title}: ${show(total)}${
-        clock !== undefined && overlapNote(overlap, formatHours) ? ` (${overlapNote(overlap, formatHours)})` : ""
-      }`}
-      className="flex min-w-0 flex-1 flex-col-reverse gap-px"
-      // The bar is as tall as the categories' time added up (each keeps full credit)
-      style={{ height: max > 0 ? `${(sum(values) / max) * 100}%` : 0 }}
-    >
-      {values.map((value, index) =>
-        value > 0 ? (
-          <span
-            key={categories[index].id}
-            title={`${title} · ${categories[index].name}: ${show(value)}`}
-            className="last:rounded-t-sm"
-            style={{ flexGrow: value, backgroundColor: categories[index].color }}
-          />
-        ) : null
-      )}
-    </div>
-  );
-}
+    <>
+      {averageLabel &&
+        (average === null ? (
+          waiting && <p className="mb-2 text-xs text-stone-400">{waiting}</p>
+        ) : (
+          <p className="mb-2 text-xs text-stone-500">
+            <span className="tracking-widest">- - -</span> {averageLabel}{" "}
+            <span className="font-medium text-stone-900">{show(average)}</span>
+          </p>
+        ))}
 
-// A row with a stacked bar, for the Weeks and Weekdays views
-function BarRow({
-  label,
-  values,
-  categories,
-  max,
-  total,
-  note,
-  totalTitle,
-}: {
-  label: string;
-  values: number[];
-  categories: TrendCategory[];
-  max: number;
-  total: string;
-  note?: string;
-  // Hover text for the total (e.g. "includes 4h counted twice")
-  totalTitle?: string;
-}) {
-  const rowTotal = sum(values);
-  return (
-    <div className="grid grid-cols-[5.5rem_1fr_4.5rem] items-center gap-3 py-1.5">
-      <span className="truncate text-sm text-stone-700">{label}</span>
-      <div className="h-4">
-        <div
-          className="flex h-full gap-px overflow-hidden rounded-full"
-          style={{ width: max > 0 ? `${(rowTotal / max) * 100}%` : 0 }}
-        >
-          {values.map((value, index) =>
-            value > 0 ? (
-              <span
-                key={categories[index].id}
-                title={`${label} · ${categories[index].name}: ${formatHours(value)}`}
-                style={{ flexGrow: value, backgroundColor: categories[index].color }}
+      <div className="grid grid-cols-[2.25rem_1fr]">
+        {/* The axis's numbers */}
+        <div className="relative text-[11px] tabular-nums text-stone-400" style={{ height: CHART_HEIGHT }}>
+          {ticks.map((tick) => (
+            <span key={tick} className="absolute right-2 translate-y-1/2" style={{ bottom: `${(tick / top) * 100}%` }}>
+              {unit === "hours" ? Number(tick.toFixed(2)) : Math.round(tick)}
+            </span>
+          ))}
+        </div>
+
+        <div className="min-w-0">
+          <div className="relative border-b border-l border-stone-300" style={{ height: CHART_HEIGHT }}>
+            {ticks.slice(1).map((tick) => (
+              <div
+                key={tick}
+                className="pointer-events-none absolute inset-x-0 border-t border-dashed border-stone-200"
+                style={{ bottom: `${(tick / top) * 100}%` }}
               />
-            ) : null
-          )}
+            ))}
+            <div className={`absolute inset-0 flex items-end justify-around px-2 ${gap}`}>
+              {bars.map((bar, index) => {
+                const real = bar.clock ?? heights[index];
+                const note = bar.clock !== undefined ? overlapNote(bar.overlap ?? 0, formatHours) : null;
+                return (
+                  <div
+                    key={bar.key}
+                    title={bar.empty ? `${bar.title}: none yet` : `${bar.title}: ${show(real)}${note ? ` (${note})` : ""}`}
+                    className={`flex min-w-0 flex-1 flex-col-reverse gap-px ${barWidth}`}
+                    style={{ height: `${(heights[index] / top) * 100}%` }}
+                  >
+                    {bar.values.map((value, categoryIndex) =>
+                      value > 0 ? (
+                        <span
+                          key={categories[categoryIndex].id}
+                          title={`${bar.title} · ${categories[categoryIndex].name}: ${show(value)}`}
+                          className="last:rounded-t-[3px]"
+                          style={{ flexGrow: value, backgroundColor: categories[categoryIndex].color }}
+                        />
+                      ) : null
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {average !== null && (
+              <div
+                className="pointer-events-none absolute inset-x-0 border-t-[1.5px] border-dashed border-stone-500"
+                style={{ bottom: `${(average / top) * 100}%` }}
+              />
+            )}
+          </div>
+
+          {/* Labels, in the same columns as the bars */}
+          <div className={`flex justify-around px-2 pt-1.5 text-[11px] text-stone-500 ${gap}`}>
+            {bars.map((bar, index) => (
+              <span
+                key={bar.key}
+                className={`flex min-w-0 flex-1 justify-center overflow-visible whitespace-nowrap ${barWidth} ${
+                  bar.current ? "font-medium text-stone-700" : ""
+                }`}
+              >
+                {labels.has(index) ? bar.label : ""}
+              </span>
+            ))}
+          </div>
         </div>
       </div>
-      <span
-        title={totalTitle}
-        className={`text-right text-sm font-medium tabular-nums leading-tight ${totalTitle ? "cursor-help" : ""}`}
-      >
-        {total}
-        {note && <span className="block text-[11px] font-normal text-stone-400">{note}</span>}
-      </span>
-    </div>
+    </>
   );
 }
 
-function DaysView({ days, categories }: { days: TrendDay[]; categories: TrendCategory[] }) {
-  const columns = days.map((day, index) => ({
-    key: day.date,
-    date: day.date,
-    label: day.isToday ? "Today" : day.label,
-    isToday: day.isToday,
-    done: categories.map((category) => category.dayHours[index]),
-  }));
+// A day's (or week's) real total: overlapping events count once, and with one category
+// shown, never more than its own hours
+function realTotal(values: number[], clockHours: number) {
+  const added = sum(values);
+  const real = Math.min(added, clockHours);
+  return real < added - 1 / 60 ? real : undefined;
+}
 
-  // Each day's total in real hours: overlapping events count once. (On a category's own page,
-  // only that category's hours, so the smaller of the two.)
-  const totals = days.map((day, index) =>
-    Math.min(sum(categories.map((category) => category.dayHours[index])), day.clockHours)
-  );
+// The categories shown: all of them, or the one picked in the legend
+type ViewProps = { shown: TrendCategory[] };
+
+function DaysView({ days, shown }: ViewProps & { days: TrendDay[] }) {
+  const bars: Bar[] = days.map((day, index) => {
+    const values = shown.map((category) => category.dayHours[index]);
+    return {
+      key: day.date,
+      label: day.isToday ? "Today" : day.label,
+      title: day.isToday ? "Today (so far)" : day.label,
+      values,
+      clock: realTotal(values, day.clockHours),
+      overlap: day.overlapHours,
+      current: day.isToday,
+    };
+  });
   // Average over finished days (today isn't over yet)
-  const finished = totals.filter((_, index) => !days[index].isToday);
+  const finished = bars.filter((bar) => !bar.current).map((bar) => bar.clock ?? sum(bar.values));
   const average = finished.length >= MIN_DAYS_FOR_AVERAGE ? sum(finished) / finished.length : null;
-  const heights = columns.map((column) => sum(column.done));
-  // A day's real total, only when overlaps make it less than the categories added up
-  const columnClock = (date: string) => {
-    const index = days.findIndex((day) => day.date === date);
-    if (index === -1) {
-      return undefined;
-    }
-    const added = sum(categories.map((category) => category.dayHours[index]));
-    return totals[index] < added - 1 / 60 ? totals[index] : undefined;
-  };
-  const max = Math.max(...heights, average ?? 0) * 1.08;
-
-  // A few date labels under the chart: first, last and two between, with "Today" always among them
-  // (in place of whichever label is nearest, so they don't crowd)
-  const todayIndex = columns.findIndex((column) => column.isToday);
-  const evenIndexes = [0, Math.round((columns.length - 1) / 3), Math.round(((columns.length - 1) * 2) / 3), columns.length - 1];
-  if (todayIndex !== -1 && !evenIndexes.includes(todayIndex)) {
-    const nearest = evenIndexes.reduce((best, index) =>
-      Math.abs(index - todayIndex) < Math.abs(best - todayIndex) ? index : best
-    );
-    evenIndexes[evenIndexes.indexOf(nearest)] = todayIndex;
-  }
-  const labelIndexes = [...new Set(evenIndexes)].sort((a, b) => a - b);
 
   return (
-    <>
-      <AverageNote label="Average day" hours={average} waiting="The average line shows after a full week." />
-      <div
-        className={`relative flex items-end ${columns.length > 60 ? "gap-px" : "gap-1"}`}
-        style={{ height: CHART_HEIGHT }}
-      >
-        {columns.map((column) => (
-          <Column
-            key={column.key}
-            values={column.done}
-            categories={categories}
-            max={max}
-            title={column.isToday ? `${column.label} (so far)` : column.label}
-            unit="hours"
-            clock={columnClock(column.date)}
-            overlap={days.find((day) => day.date === column.date)?.overlapHours}
-          />
-        ))}
-        {average !== null && (
-          <div
-            className="pointer-events-none absolute inset-x-0 border-t-[1.5px] border-dashed border-stone-500"
-            style={{ bottom: `${(average / max) * 100}%` }}
-          />
-        )}
-      </div>
-      <div className="mt-2 flex justify-between text-xs text-stone-400">
-        {labelIndexes.map((index) => (
-          <span key={index} className={columns[index].isToday ? "font-medium text-stone-600" : undefined}>
-            {columns[index].label}
-          </span>
-        ))}
-      </div>
-    </>
+    <StackedBars
+      bars={bars}
+      categories={shown}
+      labels={pickLabels(bars.length, bars.findIndex((bar) => bar.current))}
+      average={average}
+      averageLabel="Average day"
+      waiting="The average line shows after a full week."
+    />
   );
 }
 
-function WeeksView({ weeks, categories }: { weeks: TrendWeek[]; categories: TrendCategory[] }) {
-  // Each week's total in real hours: overlapping events count once (on a category's own page,
-  // just that category's hours)
-  const added = weeks.map((_, index) => sum(categories.map((category) => category.weekHours[index])));
-  const totals = weeks.map((week, index) => Math.min(added[index], week.clockHours));
+function WeeksView({ weeks, shown }: ViewProps & { weeks: TrendWeek[] }) {
+  const bars: Bar[] = weeks.map((week, index) => {
+    const values = shown.map((category) => category.weekHours[index]);
+    return {
+      key: week.weekStart,
+      label: week.label,
+      title: week.isCurrent ? "This week (so far)" : week.dayCount < 7 ? `${week.label} (${week.dayCount} days)` : week.label,
+      values,
+      clock: realTotal(values, week.clockHours),
+      overlap: week.overlapHours,
+      current: week.isCurrent,
+    };
+  });
   // Average over full weeks (all 7 days in the period, and not this week)
-  const full = totals.filter((_, index) => weeks[index].dayCount === 7 && !weeks[index].isCurrent);
+  const full = bars
+    .filter((bar, index) => weeks[index].dayCount === 7 && !bar.current)
+    .map((bar) => bar.clock ?? sum(bar.values));
   const average = full.length >= MIN_WEEKS_FOR_AVERAGE ? sum(full) / full.length : null;
-  const max = Math.max(...added, average ?? 0) * 1.05;
 
   return (
-    <>
-      <AverageNote label="Average week" hours={average} waiting="The average line shows after 2 full weeks." />
-      <div className="relative">
-        {weeks.map((week, index) => (
-          <BarRow
-            key={week.weekStart}
-            label={week.label}
-            values={categories.map((category) => category.weekHours[index])}
-            categories={categories}
-            max={max}
-            total={formatHours(totals[index])}
-            totalTitle={
-              totals[index] < added[index] - 1 / 60
-                ? (overlapNote(week.overlapHours, formatHours) ?? undefined)
-                : undefined
-            }
-            note={
-              week.isCurrent
-                ? "so far"
-                : week.dayCount < 7
-                  ? `${week.dayCount} days`
-                  : undefined
-            }
-          />
-        ))}
-        {/* The average, as a dashed line down the bars (the bar area starts after the 5.5rem label and a gap, and ends before the 4.5rem total) */}
-        {average !== null && (
-          <div
-            className="pointer-events-none absolute inset-y-0 border-l-[1.5px] border-dashed border-stone-500"
-            style={{ left: `calc(6.25rem + (100% - 11.5rem) * ${average / max})` }}
-          />
-        )}
-      </div>
-    </>
+    <StackedBars
+      bars={bars}
+      categories={shown}
+      labels={pickLabels(bars.length, bars.findIndex((bar) => bar.current))}
+      average={average}
+      averageLabel="Average week"
+      waiting="The average line shows after 2 full weeks."
+    />
   );
 }
 
-function WeekdaysView({ categories }: { categories: TrendCategory[] }) {
-  const rows = WEEKDAYS.map((_, index) => categories.map((category) => category.weekdayAverage[index]));
-  const totals = rows.map((values) => (values.every((value) => value === null) ? null : sum(values.map((v) => v ?? 0))));
-  const max = Math.max(...totals.map((total) => total ?? 0));
+// "2026-11" -> "Nov", or "Nov 2026" when the period spans more than one year
+const monthName = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
+const monthYear = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
+
+function MonthsView({ days, shown }: ViewProps & { days: TrendDay[] }) {
+  const months = new Map<string, { values: number[]; clock: number; overlap: number; current: boolean; dayCount: number }>();
+  days.forEach((day, index) => {
+    const key = day.date.slice(0, 7);
+    const month = months.get(key) ?? {
+      values: shown.map(() => 0),
+      clock: 0,
+      overlap: 0,
+      current: false,
+      dayCount: 0,
+    };
+    const dayValues = shown.map((category) => category.dayHours[index]);
+    dayValues.forEach((value, categoryIndex) => {
+      month.values[categoryIndex] += value;
+    });
+    // Each day's real total, so overlaps count once
+    month.clock += Math.min(sum(dayValues), day.clockHours);
+    month.overlap += day.overlapHours;
+    month.current ||= day.isToday;
+    month.dayCount++;
+    months.set(key, month);
+  });
+
+  const keys = [...months.keys()];
+  const manyYears = new Set(keys.map((key) => key.slice(0, 4))).size > 1;
+  const nameOf = (key: string) => (manyYears ? monthYear : monthName).format(new Date(`${key}-15T12:00:00Z`));
+  const firstIsPartial = !days[0]?.date.endsWith("-01");
+
+  const bars: Bar[] = keys.map((key, index) => {
+    const month = months.get(key)!;
+    const partial = index === 0 && firstIsPartial;
+    return {
+      key,
+      label: month.current ? "This month" : nameOf(key),
+      title: month.current ? `${nameOf(key)} (so far)` : partial ? `${nameOf(key)} (${month.dayCount} days)` : nameOf(key),
+      values: month.values,
+      clock: month.clock < sum(month.values) - 1 / 60 ? month.clock : undefined,
+      overlap: month.overlap,
+      current: month.current,
+    };
+  });
+  // Average over full months: not this month, and not a first month that started partway
+  const full = bars
+    .filter((bar, index) => !bar.current && !(index === 0 && firstIsPartial))
+    .map((bar) => bar.clock ?? sum(bar.values));
+  const average = full.length >= MIN_MONTHS_FOR_AVERAGE ? sum(full) / full.length : null;
 
   return (
-    <div>
-      {WEEKDAYS.map((weekday, index) =>
-        totals[index] === null ? (
-          <div key={weekday} className="grid grid-cols-[5.5rem_1fr_4.5rem] items-center gap-3 py-1.5">
-            <span className="text-sm text-stone-700">{weekday}</span>
-            <span className="text-sm text-stone-400">No {weekday} yet</span>
-            <span />
-          </div>
-        ) : (
-          <BarRow
-            key={weekday}
-            label={weekday}
-            values={rows[index].map((value) => value ?? 0)}
-            categories={categories}
-            max={max}
-            total={formatHours(totals[index]!)}
-          />
-        )
-      )}
-    </div>
+    <StackedBars
+      bars={bars}
+      categories={shown}
+      labels={pickLabels(bars.length, bars.findIndex((bar) => bar.current), 8)}
+      average={average}
+      averageLabel="Average month"
+      waiting="The average line shows after 2 full months."
+    />
   );
 }
 
-function HoursView({ categories }: { categories: TrendCategory[] }) {
-  const columns = Array.from({ length: 24 }, (_, hour) => categories.map((category) => category.hourMinutes[hour]));
-  const max = Math.max(...columns.map(sum));
+function WeekdaysView({ shown }: { shown: TrendCategory[] }) {
+  const bars: Bar[] = WEEKDAYS.map((weekday, index) => {
+    const values = shown.map((category) => category.weekdayAverage[index]);
+    return {
+      key: weekday,
+      label: weekday,
+      title: `Average ${weekday}`,
+      values: values.map((value) => value ?? 0),
+      empty: values.every((value) => value === null),
+    };
+  });
+  return <StackedBars bars={bars} categories={shown} labels={pickLabels(7)} />;
+}
+
+function HoursView({ shown }: { shown: TrendCategory[] }) {
   const hourName = (hour: number) => (hour === 0 ? "12 AM" : hour < 12 ? `${hour} AM` : hour === 12 ? "12 PM" : `${hour - 12} PM`);
-
-  return (
-    <>
-      <div className="flex items-end gap-1" style={{ height: CHART_HEIGHT }}>
-        {columns.map((values, hour) => (
-          <Column key={hour} values={values} categories={categories} max={max} title={hourName(hour)} unit="minutes" />
-        ))}
-      </div>
-      <div className="mt-2 flex justify-between text-xs text-stone-400">
-        <span>12a</span>
-        <span>6a</span>
-        <span>12p</span>
-        <span>6p</span>
-        <span>12a</span>
-      </div>
-    </>
-  );
+  const shortName = (hour: number) => (hour === 0 ? "12a" : hour < 12 ? `${hour}a` : hour === 12 ? "12p" : `${hour - 12}p`);
+  const bars: Bar[] = Array.from({ length: 24 }, (_, hour) => ({
+    key: String(hour),
+    label: shortName(hour),
+    title: hourName(hour),
+    values: shown.map((category) => category.hourMinutes[hour]),
+  }));
+  return <StackedBars bars={bars} categories={shown} unit="minutes" labels={new Set([0, 6, 12, 18])} />;
 }
