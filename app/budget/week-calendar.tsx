@@ -78,8 +78,9 @@ type WeekCalendarProps = {
   canLog?: boolean;
   groups: ColoredCategoryGroup[];
   timeZone: string;
-  // When set, the calendar is this many pixels tall and scrolls, starting just before now
-  scrollHeight?: number;
+  // When set, the calendar is this tall (pixels, or a CSS length like "70vh") and scrolls,
+  // starting just before now
+  scrollHeight?: number | string;
   // Makes the day headers links, e.g. the dashboard's day opens Plan → Calendar
   headerHref?: string;
   // Shown above the calendar, in its column (the Plan page's "Needs a time this week")
@@ -289,12 +290,15 @@ export default function WeekCalendar({
     ? "grid-cols-[3.5rem_1fr]"
     : "grid-cols-[3rem_repeat(3,1fr)] md:grid-cols-[3.5rem_repeat(7,1fr)]";
 
-  // In a scrolling calendar, start an hour before now (or at 8 AM on other days)
+  // In a scrolling calendar, start an hour before now (or at 8 AM on other days). Only once,
+  // so a refresh doesn't jump away from where the user scrolled.
   const scrollRef = useRef<HTMLDivElement>(null);
+  const scrolled = useRef(false);
   useEffect(() => {
-    if (!scrollHeight) {
+    if (!scrollHeight || scrolled.current) {
       return;
     }
+    scrolled.current = true;
     // Wait a frame so the calendar has its final size before scrolling it
     const frame = requestAnimationFrame(() => {
       if (scrollRef.current) {

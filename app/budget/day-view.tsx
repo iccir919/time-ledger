@@ -206,6 +206,8 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
             timeZone={timeZone}
             addOnTop
             toConfirm={toConfirm}
+        // Shows about the next 10 hours from an hour before now; scroll for the rest of the day
+        scrollHeight="min(70vh, 34rem)"
           />
         </div>
       </div>

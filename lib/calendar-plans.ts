@@ -1,7 +1,7 @@
 import "server-only";
 import { loadToConfirm } from "@/lib/plan-confirm";
 import { loadPlanBlocks, nameKey } from "@/lib/plan-blocks";
-import { hoursByDay } from "@/lib/plan-math";
+import { doneUntil, hoursByDay } from "@/lib/plan-math";
 import { createClient } from "@/lib/supabase/server";
 
 // Time on the calendar that isn't done yet, per category per day ("<categoryId>:<date>"), for
@@ -45,12 +45,18 @@ export async function loadCalendarTime(range: {
         .gt("end_at", nowIso),
     ]);
 
+  // An event under way splits where its done part ends (done counts in whole quarter hours,
+  // see doneUntil), so done + planned always adds up to the whole event
   const planned = hoursByDay(
-    (eventsResult.data ?? []).map((event) => ({
-      categoryId: event.category_id,
-      startAt: Date.parse(event.start_at) > now ? event.start_at : nowIso,
-      endAt: event.end_at,
-    })),
+    (eventsResult.data ?? []).map((event) => {
+      const startMs = Date.parse(event.start_at);
+      const splitMs = doneUntil(startMs, Date.parse(event.end_at), now);
+      return {
+        categoryId: event.category_id,
+        startAt: startMs > now ? event.start_at : new Date(splitMs).toISOString(),
+        endAt: event.end_at,
+      };
+    }),
     range.days
   ).total;
   const toConfirm: Record<string, number> = {};

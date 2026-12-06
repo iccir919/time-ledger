@@ -83,6 +83,7 @@ export default async function WeekCalendarView({ userId, timeZone, week }: WeekC
         timeZone={timeZone}
         dayExtras={dayExtras}
         toConfirm={await loadToConfirm()}
+        scrollHeight="min(70vh, 34rem)"
       />
     </div>
   );
