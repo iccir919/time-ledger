@@ -4,6 +4,7 @@ import { directionOf, type GoalDirection } from "@/lib/goals";
 import { PLAN_CALENDAR_NAME } from "@/lib/plan-calendar";
 import { formatHours } from "@/lib/hours";
 import { doneUntil } from "@/lib/plan-math";
+import { spanHours } from "@/lib/plan-coverage";
 import { loadToConfirm } from "@/lib/plan-confirm";
 import { createClient } from "@/lib/supabase/server";
 import type { Week } from "@/lib/week";
@@ -58,7 +59,7 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
   const scheduled: Record<string, number> = {};
   // Hours of passed Plan blocks still to confirm
   const waiting: Record<string, number> = {};
-  const confirmIds = new Set(toConfirm.map((block) => block.id));
+  const confirmById = new Map(toConfirm.map((block) => [block.id, block]));
   // Done time this day without a category yet, for the inbox nudge
   let uncategorizedHours = 0;
   for (const block of data.blocks) {
@@ -82,9 +83,10 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
       if (block.endMs > now) {
         scheduled[block.categoryId] = (scheduled[block.categoryId] ?? 0) + hours;
       }
-      // Passed and not confirmed yet
-      if (confirmIds.has(block.id)) {
-        waiting[block.categoryId] = (waiting[block.categoryId] ?? 0) + hours;
+      // Passed and not confirmed yet: only the part not logged yet (the logged part is done)
+      const pending = confirmById.get(block.id);
+      if (pending) {
+        waiting[block.categoryId] = (waiting[block.categoryId] ?? 0) + spanHours(pending.open, day.startMs, day.endMs);
       }
     }
   }

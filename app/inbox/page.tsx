@@ -4,7 +4,7 @@ import AppHeader from "@/components/app-header";
 import ReconnectGoogle from "@/components/reconnect-google";
 import { ConfirmList } from "@/components/confirm-plan";
 import { formatHours, hoursBetween } from "@/lib/hours";
-import { loadToConfirm } from "@/lib/plan-confirm";
+import { loadPlanReview, type CoveredPlan, type ToConfirm } from "@/lib/plan-confirm";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
 import { formatWeekRange, getWeek } from "@/lib/week";
 import InboxWeek, { type InboxCategoryGroup, type InboxRow } from "./inbox-week";
@@ -39,7 +39,7 @@ export default async function InboxPage() {
 
       <main className="mx-auto max-w-3xl px-6 py-12">
         <h1 className="text-2xl font-semibold tracking-tight">Inbox</h1>
-        <p className="mt-2 text-stone-600">Plan blocks to confirm, and events that still need a job.</p>
+        <p className="mt-2 text-stone-600">Planned blocks to confirm, and events that still need a category.</p>
 
         {sync === null && (
           <p className="mt-10 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -70,27 +70,48 @@ function GroupHeading({ title, count }: { title: string; count: number }) {
 // Both groups. "Inbox zero" shows only when neither has anything; otherwise a group with
 // nothing in it is simply left out.
 async function InboxSections({ timeZone }: { timeZone: string }) {
-  const blocks = await loadToConfirm();
+  const { toConfirm, covered } = await loadPlanReview();
   return (
     <>
-      <ConfirmSection blocks={blocks} />
-      <InboxList timeZone={timeZone} hideEmpty={blocks.length > 0} />
+      <ConfirmSection blocks={toConfirm} covered={covered} />
+      <InboxList timeZone={timeZone} hideEmpty={toConfirm.length > 0} />
     </>
   );
 }
 
-// "Did these happen?": Plan blocks from this week whose time has passed, until each is marked
-// Done (copied to the Log calendar) or Didn't happen. Hidden when there are none.
-function ConfirmSection({ blocks }: { blocks: Awaited<ReturnType<typeof loadToConfirm>> }) {
+// "Did these planned blocks happen?": Plan blocks from this week whose time has passed, until
+// each is answered. Plans fully covered by time logged in their category settle themselves and
+// are only listed under "Show". Hidden when nothing is waiting.
+function ConfirmSection({ blocks, covered }: { blocks: ToConfirm[]; covered: CoveredPlan[] }) {
   if (blocks.length === 0) {
     return null;
   }
   return (
     <section className="mt-10">
-      <GroupHeading title="Did these happen?" count={blocks.length} />
+      <GroupHeading title="Did these planned blocks happen?" count={blocks.length} />
+      <p className="mt-1 text-sm text-stone-500">From your Plan calendar. Done copies the time to your Log calendar.</p>
       <div className="mt-3 rounded-xl border border-stone-200 bg-white px-4">
         <ConfirmList blocks={blocks} />
       </div>
+      {covered.length > 0 && (
+        <details className="group mt-2.5 text-sm text-stone-500">
+          <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+            {covered.length === 1 ? "1 more planned block was" : `${covered.length} more planned blocks were`} already
+            logged, so {covered.length === 1 ? "it's" : "they're"} settled.{" "}
+            <span className="font-medium text-accent group-open:hidden">Show</span>
+            <span className="hidden font-medium text-accent group-open:inline">Hide</span>
+          </summary>
+          <ul className="mt-2 space-y-1.5 pl-1">
+            {covered.map((plan) => (
+              <li key={plan.id} className="flex items-center gap-2">
+                <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: plan.color }} />
+                <span className="text-stone-700">{plan.title}</span>
+                <span className="ml-auto tabular-nums">Planned {plan.label}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
   );
 }

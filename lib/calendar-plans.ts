@@ -1,8 +1,8 @@
 import "server-only";
+import { loadToConfirm } from "@/lib/plan-confirm";
 import { loadPlanBlocks, nameKey } from "@/lib/plan-blocks";
 import { hoursByDay } from "@/lib/plan-math";
 import { createClient } from "@/lib/supabase/server";
-import { getWeek } from "@/lib/week";
 
 // Time on the calendar that isn't done yet, per category per day ("<categoryId>:<date>"), for
 // a week or a month's weeks. Day goals (the hours typed) are measured against it; it's never
@@ -10,8 +10,10 @@ import { getWeek } from "@/lib/week";
 // - planned: still ahead. Plan blocks not started yet or under way (all of a block under way
 //   until it ends), and the part of events on your other calendars that hasn't happened yet.
 // - toConfirm: Plan blocks from this week that ended and haven't been answered (Done or
-//   Didn't happen) yet. Once answered they leave: Done time counts as done through its copy on
-//   the Log calendar, and Didn't happen counts as nothing.
+//   Didn't happen) yet, minus any part already covered by done time logged in the same
+//   category (that part is done, so counting it here too would count it twice). Once answered
+//   they leave: Done time counts as done through its copy on the Log calendar, and Didn't
+//   happen counts as nothing.
 // A Plan block counts for the category whose name matches its title. Empty without a Plan
 // calendar (apart from the other calendars' events), or when Google can't be reached.
 export type CalendarTime = {
@@ -28,12 +30,12 @@ export async function loadCalendarTime(range: {
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
 
-  const [{ data: userData }, { data: settings }, { data: groups }, { data: confirmed }, eventsResult] =
+  const [{ data: userData }, { data: settings }, { data: groups }, waitingBlocks, eventsResult] =
     await Promise.all([
       supabase.auth.getUser(),
-      supabase.from("user_settings").select("plan_calendar_id, time_zone").maybeSingle(),
+      supabase.from("user_settings").select("plan_calendar_id").maybeSingle(),
       supabase.from("category_groups").select("categories(id, name)"),
-      supabase.from("plan_confirmations").select("google_event_id"),
+      loadToConfirm(),
       // The part of other calendars' events still ahead counts as planned
       supabase
         .from("events")
@@ -63,9 +65,6 @@ export async function loadCalendarTime(range: {
   const idByName = new Map(
     (groups ?? []).flatMap((group) => group.categories.map((category) => [nameKey(category.name), category.id] as const))
   );
-  const answered = new Set((confirmed ?? []).map((row) => row.google_event_id));
-  // The same window as the Inbox's "Did these happen?": blocks from this week
-  const weekStart = getWeek(settings?.time_zone ?? "UTC").start.getTime();
 
   const add = (into: Record<string, number>, from: Record<string, number>) => {
     for (const [key, hours] of Object.entries(from)) {
@@ -78,15 +77,24 @@ export async function loadCalendarTime(range: {
     if (!categoryId) {
       continue;
     }
-    const startMs = Date.parse(block.startAt);
-    const endMs = Date.parse(block.endAt);
-    if (endMs > now) {
+    if (Date.parse(block.endAt) > now) {
       // Still ahead, or under way: all of it stays planned until it ends (it isn't done until
       // it's confirmed, so the part already passed doesn't drop out)
       add(planned, hoursByDay([{ categoryId, startAt: block.startAt, endAt: block.endAt }], range.days).total);
-    } else if (!answered.has(block.id) && startMs >= weekStart) {
-      add(toConfirm, hoursByDay([{ categoryId, startAt: block.startAt, endAt: block.endAt }], range.days).total);
     }
+  }
+
+  // The same blocks the Inbox asks about, only their parts not logged yet
+  for (const block of waitingBlocks) {
+    if (!block.categoryId) {
+      continue;
+    }
+    const spans = block.open.map((span) => ({
+      categoryId: block.categoryId,
+      startAt: new Date(span.startMs).toISOString(),
+      endAt: new Date(span.endMs).toISOString(),
+    }));
+    add(toConfirm, hoursByDay(spans, range.days).total);
   }
 
   return { planned, toConfirm };

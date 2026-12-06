@@ -4,6 +4,8 @@ import { addDays, format, parseISO } from "date-fns";
 import { revalidatePath } from "next/cache";
 import { deleteGoogleEvent, GoogleApiError, insertGoogleEvent, withGoogleAccessToken } from "@/lib/google";
 import { nameKey } from "@/lib/plan-blocks";
+import { loggedSpans } from "@/lib/plan-confirm";
+import { coverage } from "@/lib/plan-coverage";
 import { createClient } from "@/lib/supabase/server";
 import { syncCalendars } from "@/lib/sync-events";
 
@@ -33,6 +35,8 @@ async function syncNow(userId: string) {
 
 // Done: copy a passed Plan block to the Log calendar (at its own time, or another one) so it
 // counts as done, and remember it's settled. The Plan event stays as the record of the plan.
+// At its own time, only the parts not already logged in the same category are copied ("Add
+// the rest"), so nothing counts twice. Their Log event ids are saved together, comma-separated.
 export async function confirmPlanBlock(eventId: string, otherTime?: OtherTime): Promise<ConfirmResult> {
   const supabase = await createClient();
   const {
@@ -60,8 +64,12 @@ export async function confirmPlanBlock(eventId: string, otherTime?: OtherTime): 
   }
   const timeZone = otherTime?.timeZone || settingsResult.data?.time_zone || "UTC";
 
-  let start = { dateTime: block.start_at, timeZone };
-  let end = { dateTime: block.end_at, timeZone };
+  // Same title as the block; tagged with its category when the title matches one, like time
+  // logged in the app
+  const category = categoriesResult.data.find((candidate) => nameKey(candidate.name) === nameKey(block.title));
+
+  // The times to copy: the typed ones, or the parts of the block not logged yet
+  let spans: { start: string; end: string }[];
   if (otherTime) {
     if (!DATE_PATTERN.test(otherTime.date) || !TIME_PATTERN.test(otherTime.start) || !TIME_PATTERN.test(otherTime.end)) {
       return { error: "Choose the times." };
@@ -72,25 +80,33 @@ export async function confirmPlanBlock(eventId: string, otherTime?: OtherTime): 
     // "HH:MM" strings compare correctly as text
     const endDate =
       otherTime.end < otherTime.start ? format(addDays(parseISO(otherTime.date), 1), "yyyy-MM-dd") : otherTime.date;
-    start = { dateTime: `${otherTime.date}T${otherTime.start}:00`, timeZone };
-    end = { dateTime: `${endDate}T${otherTime.end}:00`, timeZone };
+    spans = [{ start: `${otherTime.date}T${otherTime.start}:00`, end: `${endDate}T${otherTime.end}:00` }];
+  } else {
+    const blockSpan = { startMs: Date.parse(block.start_at), endMs: Date.parse(block.end_at) };
+    const logged = category ? await loggedSpans(supabase, category.id, blockSpan.startMs, blockSpan.endMs) : [];
+    spans = coverage(blockSpan, logged).open.map((span) => ({
+      start: new Date(span.startMs).toISOString(),
+      end: new Date(span.endMs).toISOString(),
+    }));
   }
 
-  // Same title as the block; tagged with its category when the title matches one, like time
-  // logged in the app
-  const category = categoriesResult.data.find((candidate) => nameKey(candidate.name) === nameKey(block.title));
-
-  let logEventId: string | null;
+  const logEventIds: string[] = [];
   try {
-    logEventId = await withGoogleAccessToken(user.id, (accessToken) =>
-      insertGoogleEvent(accessToken, logCalendarId, {
-        summary: category?.name ?? block.title,
-        start,
-        end,
-        visibility: "private",
-        ...(category ? { extendedProperties: { private: { timeLedgerCategoryId: category.id } } } : {}),
-      })
-    );
+    for (const span of spans) {
+      const id = await withGoogleAccessToken(user.id, (accessToken) =>
+        insertGoogleEvent(accessToken, logCalendarId, {
+          summary: category?.name ?? block.title,
+          start: { dateTime: span.start, timeZone },
+          end: { dateTime: span.end, timeZone },
+          visibility: "private",
+          ...(category ? { extendedProperties: { private: { timeLedgerCategoryId: category.id } } } : {}),
+        })
+      );
+      if (!id) {
+        return { error: "Sign in with Google again, then try again." };
+      }
+      logEventIds.push(id);
+    }
   } catch (error) {
     if (error instanceof GoogleApiError && error.status === 403) {
       return { error: "Time Register needs permission to change events. Sign out and back in." };
@@ -100,9 +116,7 @@ export async function confirmPlanBlock(eventId: string, otherTime?: OtherTime): 
     }
     throw error;
   }
-  if (!logEventId) {
-    return { error: "Sign in with Google again, then try again." };
-  }
+  const logEventId = logEventIds.length > 0 ? logEventIds.join(",") : null;
 
   const { error } = await supabase
     .from("plan_confirmations")
@@ -129,7 +143,21 @@ export async function skipPlanBlock(eventId: string): Promise<ConfirmResult> {
   return {};
 }
 
-// Undo either one: take back the copy on the Log calendar (if Done made one) and put the block
+// Already logged: what was logged in its category is all that happened. Nothing is copied;
+// the part not logged counts as nothing, like Didn't happen.
+export async function keepLoggedPlan(eventId: string): Promise<ConfirmResult> {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("plan_confirmations")
+    .upsert({ google_event_id: eventId, status: "done", log_event_id: null }, { onConflict: "user_id,google_event_id" });
+  if (error) {
+    return { error: error.message };
+  }
+  revalidateAll();
+  return {};
+}
+
+// Undo any of them: take back the copy on the Log calendar (if Done made one) and put the block
 // back to confirm
 export async function undoPlanConfirmation(eventId: string): Promise<ConfirmResult> {
   const supabase = await createClient();
@@ -148,12 +176,22 @@ export async function undoPlanConfirmation(eventId: string): Promise<ConfirmResu
     throw new Error((rowResult.error ?? settingsResult.error)!.message);
   }
 
-  const logEventId = rowResult.data?.log_event_id;
+  // Done may have made more than one copy (the parts not logged yet), saved comma-separated
+  const logEventIds = (rowResult.data?.log_event_id ?? "").split(",").filter(Boolean);
   const logCalendarId = settingsResult.data?.log_calendar_id;
-  if (logEventId && logCalendarId) {
+  if (logEventIds.length > 0 && logCalendarId) {
     try {
       await withGoogleAccessToken(user.id, async (accessToken) => {
-        await deleteGoogleEvent(accessToken, logCalendarId, logEventId);
+        for (const logEventId of logEventIds) {
+          try {
+            await deleteGoogleEvent(accessToken, logCalendarId, logEventId);
+          } catch (error) {
+            // 404 or 410: already gone, which is what we wanted
+            if (!(error instanceof GoogleApiError && (error.status === 404 || error.status === 410))) {
+              throw error;
+            }
+          }
+        }
         return true;
       });
     } catch (error) {
@@ -172,7 +210,7 @@ export async function undoPlanConfirmation(eventId: string): Promise<ConfirmResu
     return { error: error.message };
   }
 
-  if (logEventId) {
+  if (logEventIds.length > 0) {
     await syncNow(user.id);
   }
   revalidateAll();

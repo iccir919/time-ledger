@@ -1,6 +1,7 @@
 import Link from "next/link";
 import GoalMeter, { calendarStyle, stripeOf } from "@/components/goal-meter";
 import { loadCalendarData } from "@/lib/calendar-data";
+import { spanHours } from "@/lib/plan-coverage";
 import { loadToConfirm } from "@/lib/plan-confirm";
 import { loadCalendarTime } from "@/lib/calendar-plans";
 import { clockHours } from "@/lib/clock-time";
@@ -221,8 +222,10 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
     } else if (confirmById.has(block.id)) {
       // A Plan block whose time passed and isn't confirmed yet: dashed, tap to confirm
       stripBlocks.push({ ...base, startMs, endMs, ahead: false, confirm: confirmById.get(block.id) });
+      // Only the part not logged yet is waiting; the logged part already counts as done
+      const open = spanHours(confirmById.get(block.id)!.open, todayDay.startMs, todayDay.endMs);
       if (block.categoryId) {
-        waitingToday.set(block.categoryId, (waitingToday.get(block.categoryId) ?? 0) + hours);
+        waitingToday.set(block.categoryId, (waitingToday.get(block.categoryId) ?? 0) + open);
       }
       dayEvents.push({ ...base, startMs: block.startMs, endMs: block.endMs, hours, status: "confirm", plan: true, over: false });
     }
@@ -435,49 +438,65 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
           {/* Needs attention: only things you can act on */}
           <section className="rounded-xl border border-stone-200 bg-white p-5">
             <h2 className="font-semibold">Needs attention</h2>
-            <ul className="mt-3 space-y-2.5 text-sm">
+            <ul className="mt-3 space-y-3 text-sm">
               {noTrackedCalendars && (
                 <li className="flex items-baseline justify-between gap-3">
                   <span>No calendars are tracked yet</span>
                   <Link href="/calendars" className={linkClass}>
-                    Choose calendars
+                    Open Calendars
                   </Link>
                 </li>
               )}
               {shortGoals.map((row) => (
-                <li key={row.id} className="flex items-baseline justify-between gap-3">
-                  <span>
-                    {row.name}: {Number((row.done + row.ahead).toFixed(2))} of {formatHours(row.goal)} planned this week
+                <li key={row.id} className="flex items-center gap-2.5">
+                  <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
+                  <span className="min-w-0 flex-1">
+                    {row.name} <span className="text-stone-400">·</span> {formatHours(row.done + row.ahead)} done + planned{" "}
+                    <span className="text-stone-500">· {formatHours(row.goal)} week goal</span>
                   </span>
                   <Link href="/budget?view=week" className={linkClass}>
-                    Plan week
+                    Open Week
                   </Link>
                 </li>
               ))}
-              {/* Plan blocks this week whose time passed, waiting for Done or Didn't happen */}
-              {toConfirm.length > 0 && (
-                <li className="flex items-baseline justify-between gap-3">
-                  <span>
-                    {toConfirm.length} Plan {toConfirm.length === 1 ? "block" : "blocks"} to confirm
-                  </span>
-                  <Link href="/inbox" className={linkClass}>
-                    Open Inbox
-                  </Link>
-                </li>
-              )}
-              {uncategorizedCount > 0 && (
-                <li className="flex items-baseline justify-between gap-3">
-                  <span>{uncategorizedCount === 1 ? "1 event needs" : `${uncategorizedCount} events need`} a category</span>
-                  <Link href={`/inbox?week=${week.weekStart}`} className={linkClass}>
-                    Sort them
-                  </Link>
+              {/* Everything waiting in the Inbox, as one row */}
+              {(toConfirm.length > 0 || uncategorizedCount > 0) && (
+                <li className={shortGoals.length > 0 ? "border-t border-stone-100 pt-3" : ""}>
+                  <div className="flex items-center gap-2.5">
+                    <InboxIcon />
+                    <span className="flex flex-1 items-center gap-1.5">
+                      Inbox
+                      <span className="min-w-5 rounded-full bg-stone-100 px-1.5 text-center text-xs leading-5 text-stone-600">
+                        {toConfirm.length + uncategorizedCount}
+                      </span>
+                    </span>
+                    <Link href="/inbox" className={linkClass}>
+                      Open Inbox
+                    </Link>
+                  </div>
+                  <p className="mt-0.5 pl-6 text-[13px] text-stone-500">
+                    {[
+                      toConfirm.length > 0 &&
+                        `${toConfirm.length} planned ${toConfirm.length === 1 ? "block" : "blocks"} to confirm`,
+                      uncategorizedCount > 0 &&
+                        `${uncategorizedCount} ${uncategorizedCount === 1 ? "event needs" : "events need"} a category`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
                 </li>
               )}
               {needsNextWeekGoals && (
-                <li className="flex items-baseline justify-between gap-3">
+                <li
+                  className={`flex items-baseline justify-between gap-3 ${
+                    shortGoals.length > 0 || toConfirm.length > 0 || uncategorizedCount > 0
+                      ? "border-t border-stone-100 pt-3"
+                      : ""
+                  }`}
+                >
                   <span>Next week has no goals yet</span>
                   <Link href={`/budget?view=week&week=${week.nextWeekStart}`} className={linkClass}>
-                    Set goals
+                    Open next week
                   </Link>
                 </li>
               )}
@@ -485,7 +504,7 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                 <li className="flex items-baseline justify-between gap-3">
                   <span>Your Plan calendar was deleted in Google</span>
                   <Link href="/calendars" className={linkClass}>
-                    Create a new one
+                    Open Calendars
                   </Link>
                 </li>
               )}
@@ -622,5 +641,17 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
         </section>
       </div>
     </>
+  );
+}
+
+// The Inbox row's icon in Needs attention, where goal rows have their color
+function InboxIcon() {
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3.5 shrink-0 text-stone-500" aria-hidden="true">
+      <path
+        d="M2 9.5v3a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-3M2 9.5l1.6-6a1 1 0 0 1 1-.75h6.8a1 1 0 0 1 1 .75L14 9.5M2 9.5h3.5l1 1.5h3l1-1.5H14"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
