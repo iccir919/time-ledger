@@ -12,9 +12,10 @@ export type DayPlanRow = {
   id: string;
   name: string;
   color: string;
-  // The day goal: the hours typed for the day (plan and typed are the same number)
+  // The day goal (or day limit): the hours typed for the day. typed is null when none is set;
+  // 0 is a real value (a day off, or no time allowed). plan is the same number, 0 when none.
   plan: number;
-  typed: number;
+  typed: number | null;
   // Hours done so far this day
   done: number;
   // Plan calendar hours still ahead this day (none on a past day), shown inside the bar
@@ -48,8 +49,8 @@ const stepButton =
 // Plan → Day, beside the timeline: each category for the day, as one bar against the day's plan
 // (the same bar as Week: solid done, outlined for plan still ahead on the calendar, gray for plan
 // ahead with no time yet, hollow for missed on a past day, past the tick solid for a goal and
-// striped for a limit). Today and later, each goal's plan can be set right here with − and +,
-// like the phone Week card; limits stay read-only.
+// striped for a limit). Today and later, each goal and limit can be set for the day right here
+// with − and +, like the phone Week card. A 0h goal is a day off on purpose.
 export default function DayPlan({
   date,
   state,
@@ -62,7 +63,7 @@ export default function DayPlan({
   // Typed hours, saved right away on screen, then on the server; put back if the save fails.
   // When the server sends new rows (after any save), take them in.
   const typedFrom = (list: DayPlanRow[]) => Object.fromEntries(list.map((row) => [row.id, row.typed]));
-  const [typed, setTyped] = useState<Record<string, number>>(() => typedFrom(rows));
+  const [typed, setTyped] = useState<Record<string, number | null>>(() => typedFrom(rows));
   const [fromServer, setFromServer] = useState(rows);
   if (fromServer !== rows) {
     setFromServer(rows);
@@ -77,7 +78,7 @@ export default function DayPlan({
     .map((category) => ({
       ...category,
       plan: 0,
-      typed: 0,
+      typed: null,
       done: 0,
       scheduled: 0,
       toConfirm: 0,
@@ -88,14 +89,14 @@ export default function DayPlan({
   const stillOther = others.filter((category) => !allRows.some((row) => row.id === category.id));
 
   const editable = state !== "past";
-  const typedOf = (row: DayPlanRow) => typed[row.id] ?? row.typed;
-  // The day goal: only what's typed. Calendar time is measured against it, never merged in.
-  const planOf = (row: DayPlanRow) => typedOf(row);
+  const typedOf = (row: DayPlanRow) => (row.id in typed ? typed[row.id] : row.typed);
+  // The day goal: only what's typed (0 when none). Calendar time is measured against it.
+  const planOf = (row: DayPlanRow) => typedOf(row) ?? 0;
 
   async function savePlan(row: DayPlanRow, hours: number | null) {
     const before = typedOf(row);
     setError(null);
-    setTyped((current) => ({ ...current, [row.id]: hours ?? 0 }));
+    setTyped((current) => ({ ...current, [row.id]: hours }));
     const result = await saveDayPlan(date, row.id, hours);
     if (result.error) {
       setTyped((current) => ({ ...current, [row.id]: before }));
@@ -103,10 +104,9 @@ export default function DayPlan({
     }
   }
 
-  // − and + move the day goal by 15 minutes
+  // − and + move the day goal by 15 minutes; stepping down reaches 0h (kept, not removed)
   function stepPlan(row: DayPlanRow, change: number) {
-    const next = Math.max(0, Math.round((planOf(row) + change) * 4) / 4);
-    savePlan(row, next === 0 ? null : next);
+    savePlan(row, Math.max(0, Math.round((planOf(row) + change) * 4) / 4));
   }
 
   // Goals and limits read differently ("done" vs "used"), so with both, each gets a heading
@@ -175,10 +175,12 @@ export default function DayPlan({
     );
   };
 
-  // A goal (or a category without one) today or later: the plan to change with − and +, the
-  // bar of calendar time against it, then the numbers behind the bar
+  // A goal, limit (or a category without one) today or later: the day goal or limit to change
+  // with − and +, the bar of calendar time against it, then the numbers behind the bar
   const editableRow = (row: DayPlanRow) => {
+    const isLimit = row.direction === "at_most";
     const plan = planOf(row);
+    const set = typedOf(row) !== null;
     // The bar is only time on the calendar: done, passed Plan blocks still to confirm (dashed),
     // and planned time still ahead (outlined). The tick is the day goal, so a gap before it is
     // goal that isn't on the calendar yet; no day goal, no tick.
@@ -187,8 +189,18 @@ export default function DayPlan({
     const total = row.done + waiting + planned;
     // Facts only: "5h done · 0.5h planned · 5.5h done + planned", with "· 1h to confirm" after
     // done when some is waiting (the goal is labelled next to its box)
-    const dayText =
-      plan === 0 && total <= EPSILON
+    // A limit: time used against it ("0.75h used · 0.25h left" or "0.25h over today's limit")
+    const dayLabel = state === "today" ? "today's" : "the day's";
+    const limitText = !set
+      ? `${formatHours(row.done)} used${row.over > EPSILON ? ` · ${formatHours(row.over)} over the week's limit` : ""}`
+      : row.done > plan + EPSILON
+        ? `${formatHours(row.done)} used · ${formatHours(row.done - plan)} over ${dayLabel} limit`
+        : `${formatHours(row.done)} used · ${formatHours(plan - row.done)} left`;
+    const dayText = isLimit
+      ? limitText
+      : set && plan === 0 && total <= EPSILON
+        ? "Day off: 0h goal"
+        : plan === 0 && total <= EPSILON
         ? "Nothing planned"
         : [
             `${formatHours(row.done)} done`,
@@ -204,29 +216,32 @@ export default function DayPlan({
         <div className="flex items-center justify-between gap-3">
           {nameOf(row)}
           <span className="flex shrink-0 items-center gap-1.5">
-            <span className="mr-1 text-xs text-stone-500">{state === "today" ? "Today's goal" : "Day goal"}</span>
+            <span className="mr-1 text-xs text-stone-500">
+              {state === "today" ? "Today's" : "Day"} {isLimit ? "limit" : "goal"}
+            </span>
             <button
               type="button"
               onClick={() => stepPlan(row, -0.25)}
               disabled={plan === 0}
-              aria-label={`${row.name}: day goal 15 minutes less`}
+              aria-label={`${row.name}: day ${isLimit ? "limit" : "goal"} 15 minutes less`}
               className={`${stepButton} disabled:opacity-40`}
             >
               −
             </button>
             <HoursInput
               key={`${row.id}:${typedOf(row)}`}
-              value={typedOf(row) || null}
+              value={typedOf(row)}
               onSave={(hours) => savePlan(row, hours)}
-              label={`${row.name} day goal, in hours`}
-              placeholder="0"
+              label={`${row.name} day ${isLimit ? "limit" : "goal"}, in hours`}
+              placeholder="–"
+              allowZero
               unit
               className="w-14"
             />
             <button
               type="button"
               onClick={() => stepPlan(row, 0.25)}
-              aria-label={`${row.name}: day goal 15 minutes more`}
+              aria-label={`${row.name}: day ${isLimit ? "limit" : "goal"} 15 minutes more`}
               className={stepButton}
             >
               +
@@ -242,7 +257,9 @@ export default function DayPlan({
             toConfirm={waiting}
             ahead={planned}
             scheduled={planned}
-            target={plan > 0 ? plan : null}
+            // A limit's tick shows even at 0h (all of it is over)
+            target={set && (plan > 0 || isLimit) ? plan : null}
+            isLimit={isLimit}
           />
         )}
 
@@ -279,7 +296,7 @@ export default function DayPlan({
             {section.title && <h3 className="mb-3 text-xs font-medium text-stone-500">{section.title}</h3>}
             <ul className="space-y-4">
               {section.rows.map((row) =>
-                editable && row.direction !== "at_most" ? editableRow(row) : readOnlyRow(row)
+                editable ? editableRow(row) : readOnlyRow(row)
               )}
             </ul>
           </div>

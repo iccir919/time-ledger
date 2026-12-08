@@ -115,13 +115,15 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
   const typed = new Map(dayPlansResult.data.map((row) => [row.category_id, Number(row.planned_hours)]));
   const planOf = (categoryId: string) => typed.get(categoryId) ?? 0;
   const isGoal = (categoryId: string) => directions[categoryId] === "at_least" && (goalHours[categoryId] ?? 0) > 0;
+  // Limits get a row today and later too, so a day limit can be set
+  const isLimit = (categoryId: string) => directions[categoryId] === "at_most";
   const categories = data.groups.flatMap((group) => group.categories);
   const shown = (categoryId: string) =>
-    planOf(categoryId) > 0 ||
+    typed.has(categoryId) ||
     (done[categoryId] ?? 0) > 0.005 ||
     (scheduled[categoryId] ?? 0) > 0.005 ||
     (waiting[categoryId] ?? 0) > 0.005 ||
-    (state !== "past" && isGoal(categoryId));
+    (state !== "past" && (isGoal(categoryId) || isLimit(categoryId)));
   const rows: DayPlanRow[] = categories
     .filter((category) => shown(category.id))
     .map((category) => ({
@@ -129,7 +131,7 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
       name: category.name,
       color: category.color,
       plan: planOf(category.id),
-      typed: typed.get(category.id) ?? 0,
+      typed: typed.get(category.id) ?? null,
       done: done[category.id] ?? 0,
       scheduled: scheduled[category.id] ?? 0,
       toConfirm: waiting[category.id] ?? 0,

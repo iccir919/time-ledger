@@ -66,8 +66,8 @@ export async function saveGoal(
   return {};
 }
 
-// Save the hours planned for one category on one day (typed into the Plan grid, no time picked).
-// null (an emptied field, or 0) removes the day's plan.
+// Save the day goal (or day limit) for one category on one day. null (an emptied field) removes
+// it; 0 is kept, as a day off on purpose (or no time allowed, for a limit).
 export async function saveDayPlan(
   date: string,
   categoryId: string,
@@ -80,7 +80,7 @@ export async function saveDayPlan(
   const supabase = await createClient();
 
   const { error } =
-    hours === null || hours <= 0
+    hours === null || hours < 0
       ? await supabase.from("daily_plans").delete().eq("category_id", categoryId).eq("plan_date", date)
       : await supabase.from("daily_plans").upsert(
           {

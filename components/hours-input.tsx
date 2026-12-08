@@ -51,7 +51,8 @@ export default function HoursInput({
   const [text, setText] = useState(show(value));
   const [focused, setFocused] = useState(false);
   // Phones' number keypads have no Enter key, and tapping elsewhere often doesn't leave the
-  // field, so a Save button shows while there's an unsaved change
+  // field, so a Save button shows while there's an unsaved change (on touch screens only: with
+  // a mouse, clicking away saves)
   const changed = focused && text !== show(value);
 
   function commit() {
@@ -110,7 +111,7 @@ export default function HoursInput({
           // closes the keyboard
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => (document.activeElement as HTMLElement | null)?.blur()}
-          className="h-9 shrink-0 rounded-md bg-accent px-3 text-sm font-medium text-white"
+          className="h-9 shrink-0 rounded-md bg-accent px-3 text-sm font-medium text-white pointer-fine:hidden"
         >
           Save
         </button>

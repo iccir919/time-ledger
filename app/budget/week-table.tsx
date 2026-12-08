@@ -591,17 +591,18 @@ export default function WeekTable({
           {/* The key, above the chart: what its parts add up to for the week */}
           {weekTracked ? (
             <div>
-              {/* Above the key: the week goal (the tick) and the day goals added up */}
+              {/* Above the key: the day goals added up, then the week goal (the tick), in the same
+                  order as on wide screens */}
               {!isLimit && (row.goal || row.dayGoals > 0) && (
                 <p className="mb-2 flex flex-wrap gap-x-4 text-xs tabular-nums text-stone-500">
-                  {row.goal && (
-                    <span>
-                      Week goal <span className="font-medium text-stone-800">{formatHours(row.goal.goal)}</span>
-                    </span>
-                  )}
                   {row.dayGoals > 0 && (
                     <span>
                       Daily goals total <span className="font-medium text-stone-800">{formatHours(row.dayGoals)}</span>
+                    </span>
+                  )}
+                  {row.goal && (
+                    <span>
+                      Week goal <span className="font-medium text-stone-800">{formatHours(row.goal.goal)}</span>
                     </span>
                   )}
                 </p>
@@ -651,7 +652,7 @@ export default function WeekTable({
               </div>
             ))}
           </div>
-          <div className="-mt-2 grid grid-cols-7 gap-1.5">
+          <div className="mt-1 grid grid-cols-7 gap-1.5">
             {row.cells.map((cell) => {
               const isPicked = cell.day.date === picked.day.date;
               return (
@@ -661,9 +662,10 @@ export default function WeekTable({
                   onClick={() => setPickedDays((current) => ({ ...current, [row.category.id]: cell.day.date }))}
                   aria-pressed={isPicked}
                   aria-label={`${cell.day.weekday} ${cell.day.dayNumber}`}
-                  className={`flex flex-col items-center rounded-lg py-1.5 ${isPicked ? "bg-sky-50" : ""} ${
-                    cell.state === "today" ? "text-sky-800" : "text-stone-500"
-                  }`}
+                  // A light border and hover so each day reads as a button
+                  className={`flex flex-col items-center rounded-lg border py-1.5 transition-colors ${
+                    isPicked ? "border-sky-200 bg-sky-50" : "border-stone-200 bg-white hover:bg-stone-50 active:bg-stone-100"
+                  } ${cell.state === "today" ? "text-sky-800" : "text-stone-500"}`}
                 >
                   <span className="text-[11px]">{cell.day.weekday.slice(0, 1)}</span>
                   <span className={`text-sm ${isPicked || cell.state === "today" ? "font-semibold" : ""}`}>
