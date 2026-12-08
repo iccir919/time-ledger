@@ -424,17 +424,18 @@ export default function WeekTable({
         ];
     return (
       <div>
-        {/* Above the bar: the week goal (the tick) and the day goals added up */}
+        {/* Above the bar: the day goals added up, then the week goal (the tick), in the same
+            order as the day cells and the week column */}
         {!isLimit && (target !== null || row.dayGoals > 0) && (
           <p className="mb-1.5 flex flex-wrap gap-x-3 text-[11px] tabular-nums text-stone-500">
-            {target !== null && (
-              <span className="flex items-center gap-1">
-                {tick}week goal <span className="font-medium text-stone-800">{formatHours(target)}</span>
-              </span>
-            )}
             {row.dayGoals > 0 && (
               <span>
                 daily goals total <span className="font-medium text-stone-800">{formatHours(row.dayGoals)}</span>
+              </span>
+            )}
+            {target !== null && (
+              <span className="flex items-center gap-1">
+                {tick}week goal <span className="font-medium text-stone-800">{formatHours(target)}</span>
               </span>
             )}
           </p>
