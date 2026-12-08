@@ -17,6 +17,9 @@ type TrendsPageProps = {
   searchParams: Promise<{ range?: string }>;
 };
 
+// Trends need two weeks of history before the charts mean anything
+const MIN_HISTORY_DAYS = 14;
+
 export default async function TrendsPage({ searchParams }: TrendsPageProps) {
   const supabase = await createClient();
   const {
@@ -57,7 +60,7 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
             <h1 className="text-2xl font-semibold tracking-tight">Trends</h1>
             <p className="mt-2 text-stone-600">Where your time goes, and when.</p>
           </div>
-          {trends && (
+          {trends && trends.historyDays >= MIN_HISTORY_DAYS && (
             <RangePicker ranges={trends.ranges} current={trends.range} basePath="/trends" />
           )}
         </div>
@@ -76,7 +79,16 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
           </p>
         )}
 
-        {trends && plan && trends.categories.length > 0 && (
+        {/* Under two weeks, the charts have nothing to compare yet */}
+        {trends && trends.categories.length > 0 && trends.historyDays < MIN_HISTORY_DAYS && (
+          <p className="mt-10 rounded-xl border border-stone-200 bg-white p-5 text-sm text-stone-600">
+            Trends start after two weeks of tracking. You have {trends.historyDays}{" "}
+            {trends.historyDays === 1 ? "day" : "days"} so far, so check back in{" "}
+            {MIN_HISTORY_DAYS - trends.historyDays} {MIN_HISTORY_DAYS - trends.historyDays === 1 ? "day" : "days"}.
+          </p>
+        )}
+
+        {trends && plan && trends.categories.length > 0 && trends.historyDays >= MIN_HISTORY_DAYS && (
           <>
             <PatternsCard
               periodLabel={trends.periodLabel}

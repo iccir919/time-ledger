@@ -2,12 +2,14 @@ import { formatHours } from "@/lib/hours";
 import type { PlanRates } from "@/lib/trend-goals";
 
 const ACCENT = "#2f6f68";
+// Week rows shown, newest first
+const MAX_WEEK_ROWS = 8;
 
 const rateOf = (happened: number, missed: number) =>
   happened + missed > 0 ? Math.round((happened / (happened + missed)) * 100) : null;
 
-// "Planned blocks": how much planned time happened, this week large, then each week of the
-// range and each category. Only shown once there are two weeks of answers.
+// "Planned blocks": how much planned time happened, this week large, then a row for each week
+// of the range (newest first) and each category. Only shown once there are two weeks of answers.
 export default function PlansCard({ rates }: { rates: PlanRates }) {
   const current = rates.weeks.find((week) => week.isCurrent) ?? rates.weeks[rates.weeks.length - 1];
   const currentRate = rateOf(current.happened, current.missed);
@@ -32,31 +34,47 @@ export default function PlansCard({ rates }: { rates: PlanRates }) {
         </p>
       )}
 
-      {/* Each week's rate, oldest first; scrolls sideways when there are many */}
-      <div className="mt-5 flex items-end gap-2.5 overflow-x-auto pb-1">
-        {rates.weeks.map((week) => {
-          const rate = rateOf(week.happened, week.missed);
-          return (
-            <div key={week.weekStart} className="flex min-w-11 flex-1 flex-col items-center gap-1.5">
-              <span className={`text-xs tabular-nums ${week.isCurrent ? "font-semibold" : "font-medium"}`}>
-                {rate === null ? "–" : `${rate}%`}
-              </span>
+      {/* Each week's rate as a row, newest first (the last 8 weeks, to keep the card short) */}
+      <div className="mt-4">
+        {[...rates.weeks]
+          .reverse()
+          .slice(0, MAX_WEEK_ROWS)
+          .map((week) => {
+            const planned = week.happened + week.missed;
+            const rate = rateOf(week.happened, week.missed);
+            return (
               <div
-                className="relative h-24 w-full max-w-11 overflow-hidden rounded bg-stone-100"
-                style={week.isCurrent ? { boxShadow: `inset 0 0 0 1.5px ${ACCENT}` } : undefined}
-                title={`${week.label}: ${formatHours(week.happened)} of ${formatHours(week.happened + week.missed)} planned happened`}
+                key={week.weekStart}
+                className="grid grid-cols-[minmax(0,7rem)_1fr_auto] items-center gap-3 py-1.5 text-sm sm:grid-cols-[minmax(0,9rem)_1fr_8rem]"
+                title={`${week.label}: ${formatHours(week.happened)} of ${formatHours(planned)} planned happened`}
               >
-                <span
-                  className="absolute inset-x-0 bottom-0 rounded-t-[3px]"
-                  style={{ height: `${rate ?? 0}%`, backgroundColor: ACCENT }}
-                />
+                <span className={week.isCurrent ? "font-medium" : "text-stone-600"}>{week.label}</span>
+                <span className="flex h-2 gap-0.5" aria-hidden="true">
+                  {planned === 0 ? (
+                    <span className="flex-1 rounded-[2px] bg-stone-100" />
+                  ) : (
+                    <>
+                      {week.happened > 0 && (
+                        <span className="rounded-[2px]" style={{ flexGrow: week.happened, backgroundColor: ACCENT }} />
+                      )}
+                      {week.missed > 0 && (
+                        <span
+                          className="box-border rounded-[2px]"
+                          style={{ flexGrow: week.missed, border: `1.5px solid ${ACCENT}` }}
+                        />
+                      )}
+                    </>
+                  )}
+                </span>
+                <span className="text-right tabular-nums">
+                  {rate === null ? "–" : `${rate}%`}{" "}
+                  <span className="hidden text-stone-500 sm:inline">
+                    · {formatHours(week.happened)} of {formatHours(planned)}
+                  </span>
+                </span>
               </div>
-              <span className={`whitespace-nowrap text-[11px] ${week.isCurrent ? "font-medium text-stone-700" : "text-stone-500"}`}>
-                {week.label}
-              </span>
-            </div>
-          );
-        })}
+            );
+          })}
       </div>
 
       {rates.categories.length > 0 && (

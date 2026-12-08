@@ -21,7 +21,7 @@ const HOUR = 60 * 60 * 1000;
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 // The range choices. A preset only shows once there's enough history to fill it.
-export type RangeKey = "1w" | "4w" | "12w" | "year" | "all";
+export type RangeKey = "4w" | "12w" | "year" | "all";
 
 export type TrendRange = { key: RangeKey; label: string };
 
@@ -70,6 +70,8 @@ export type TrendCategory = {
 export type Trends = {
   ranges: TrendRange[];
   range: RangeKey;
+  // Days of history, counting today (the page waits for 14)
+  historyDays: number;
   // "Nov 17 to Nov 24"
   periodLabel: string;
   days: TrendDay[];
@@ -152,13 +154,11 @@ export async function loadTrends(timeZone: string, requestedRange?: string): Pro
     Math.round((todayStart.getTime() - startOfDate(dataStart, timeZone).getTime()) / (24 * HOUR)) + 1;
 
   // The ranges worth offering, sized to the history there is: a preset only once there's more
-  // history than it covers (so it shows something "All time" doesn't). With 13 days of data,
-  // that's "1 week" and "All time"; "This year" only when the data starts before this year.
+  // history than it covers (so it shows something "All time" doesn't). Nothing shorter than
+  // 4 weeks: under 2 weeks the charts have nothing to compare, so the page says so instead.
+  // "This year" only when the data starts before this year.
   const yearStart = format(startOfYear(todayStart), "yyyy-MM-dd");
   const ranges: TrendRange[] = [];
-  if (dataDays > 7) {
-    ranges.push({ key: "1w", label: "1 week" });
-  }
   if (dataDays > 28) {
     ranges.push({ key: "4w", label: "4 weeks" });
   }
@@ -175,9 +175,7 @@ export async function loadTrends(timeZone: string, requestedRange?: string): Pro
     ranges.find((option) => option.key === requestedRange)?.key ??
     (ranges.some((option) => option.key === "4w") ? "4w" : "all");
   const presetStart =
-    range === "1w"
-      ? format(subDays(todayStart, 6), "yyyy-MM-dd")
-      : range === "4w"
+    range === "4w"
       ? format(subDays(todayStart, 27), "yyyy-MM-dd")
       : range === "12w"
         ? format(subDays(todayStart, 83), "yyyy-MM-dd")
@@ -356,6 +354,7 @@ export async function loadTrends(timeZone: string, requestedRange?: string): Pro
   return {
     ranges,
     range,
+    historyDays: dataDays,
     periodLabel: `${dayLabel.format(days[0].start)} to ${dayLabel.format(days[days.length - 1].start)}`,
     days: days.map((day, index) => ({
       date: day.date,
