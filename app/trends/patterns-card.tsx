@@ -52,11 +52,22 @@ type Bar = {
 
 // One card, five ways to look at the same done time: each day, week and month, the average
 // weekday, and the average day hour by hour. Every view is stacked bars by category color,
-// with an axis. Tapping a category in the legend shows just that one; tap it again for all.
+// with an axis. Tapping a category in the legend hides it (tap again to bring it back), so any
+// few can be compared; each category's own page is for looking at one alone.
 export default function PatternsCard({ periodLabel, days, weeks, categories }: PatternsCardProps) {
   const [view, setView] = useState<View>("days");
-  const [only, setOnly] = useState<string | null>(null);
-  const shown = only ? categories.filter((category) => category.id === only) : categories;
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const shown = categories.filter((category) => !hidden.has(category.id));
+  // Hide or bring back one category; the last one shown stays, so the chart is never empty
+  const toggle = (id: string) => {
+    const next = new Set(hidden);
+    if (next.has(id)) {
+      next.delete(id);
+    } else if (shown.length > 1) {
+      next.add(id);
+    }
+    setHidden(next);
+  };
 
   const subtitles: Record<View, string> = {
     days: `Hours each day, ${periodLabel}`,
@@ -94,24 +105,33 @@ export default function PatternsCard({ periodLabel, days, weeks, categories }: P
       {categories.length > 1 && (
         <div className="mt-4 flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-stone-600">
           {categories.map((category) => {
-            const dimmed = only !== null && only !== category.id;
+            const isHidden = hidden.has(category.id);
             return (
               <button
                 key={category.id}
                 type="button"
-                aria-pressed={only === category.id}
-                onClick={() => setOnly(only === category.id ? null : category.id)}
+                aria-pressed={!isHidden}
+                title={isHidden ? `Show ${category.name}` : `Hide ${category.name}`}
+                onClick={() => toggle(category.id)}
                 className={`flex items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-stone-100 ${
-                  dimmed ? "opacity-40" : ""
-                } ${only === category.id ? "bg-stone-100 font-medium text-stone-900" : ""}`}
+                  isHidden ? "text-stone-400 line-through" : ""
+                }`}
               >
-                <span className="size-2.5 rounded-sm" style={{ backgroundColor: category.color }} />
+                {/* Filled when shown, an empty outline when hidden */}
+                <span
+                  className="box-border size-2.5 rounded-sm"
+                  style={isHidden ? { border: `1.5px solid ${category.color}` } : { backgroundColor: category.color }}
+                />
                 {category.name}
               </button>
             );
           })}
-          {only !== null && (
-            <button type="button" onClick={() => setOnly(null)} className="px-1.5 py-1 font-medium text-accent hover:text-accent-hover">
+          {hidden.size > 0 && (
+            <button
+              type="button"
+              onClick={() => setHidden(new Set())}
+              className="px-1.5 py-1 font-medium text-accent hover:text-accent-hover"
+            >
               Show all
             </button>
           )}
@@ -248,7 +268,7 @@ function realTotal(values: number[], clockHours: number) {
   return real < added - 1 / 60 ? real : undefined;
 }
 
-// The categories shown: all of them, or the one picked in the legend
+// The categories shown: all of them, minus any hidden in the legend
 type ViewProps = { shown: TrendCategory[] };
 
 function DaysView({ days, shown }: ViewProps & { days: TrendDay[] }) {
