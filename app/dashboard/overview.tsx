@@ -11,6 +11,7 @@ import { doneSoFar, doneUntil, hoursByDay, sumByCategory } from "@/lib/plan-math
 import { createClient } from "@/lib/supabase/server";
 import DayEvents, { type DayEvent } from "./day-events";
 import DayStrip, { type StripBlock } from "./day-strip";
+import type { EditorSettings } from "./plan-editor";
 import TodayActions from "./today-actions";
 import type { Week } from "@/lib/week";
 
@@ -154,6 +155,17 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
     const doneBeforeToday = row.done - (actual[`${row.id}:${week.today}`] ?? 0);
     limitLeft.set(row.id, Math.max(0, row.goal - doneBeforeToday));
   }
+  // For editing Plan blocks from the timeline and the events list (none without a Plan calendar)
+  const editor: EditorSettings | undefined = calendar.hasPlanCalendar
+    ? {
+        today: week.today,
+        todayLabel: todayDay.label,
+        groups: calendar.groups,
+        timeZone,
+        canPlan: calendar.hasPlanCalendar,
+        canLog: calendar.hasLogCalendar,
+      }
+    : undefined;
   const stripBlocks: StripBlock[] = [];
   const dayEvents: DayEvent[] = [];
   const scheduledToday = new Map<string, number>();
@@ -206,7 +218,8 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
     } else if (endMs > now) {
       // A Plan calendar block still ahead, or under way now: drawn and counted whole until it
       // ends, since it isn't done until it's confirmed
-      stripBlocks.push({ ...base, startMs, endMs, ahead: true });
+      // Tapping it opens the edit popup
+      stripBlocks.push({ ...base, startMs, endMs, ahead: true, edit: block.draft });
       dayEvents.push({
         ...base,
         startMs: block.startMs,
@@ -215,6 +228,7 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
         status: block.startMs < now ? "now" : "planned",
         plan: true,
         over: false,
+        edit: block.draft,
       });
       if (block.categoryId) {
         scheduledToday.set(block.categoryId, (scheduledToday.get(block.categoryId) ?? 0) + hours);
@@ -340,14 +354,14 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
             </p>
 
             <div className="mt-4">
-              <DayStrip blocks={stripBlocks} dayStartMs={todayDay.startMs} nowMs={now} />
+              <DayStrip blocks={stripBlocks} dayStartMs={todayDay.startMs} nowMs={now} editor={editor} />
             </div>
 
 
             {dayEvents.length > 0 && (
               <div className="mt-5">
                 <h3 className="text-xs font-medium text-stone-500">Events</h3>
-                <DayEvents events={dayEvents} timeZone={timeZone} />
+                <DayEvents events={dayEvents} timeZone={timeZone} editor={editor} />
               </div>
             )}
 

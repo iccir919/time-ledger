@@ -1,15 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { BlockDraft } from "@/app/budget/plan-block-dialog";
 import { ConfirmControls, SETTLED_MS } from "@/components/confirm-plan";
 import { stripeOf } from "@/components/goal-meter";
 import type { ToConfirm } from "@/lib/plan-confirm";
+import PlanEditor, { type EditorSettings } from "./plan-editor";
 
 // The Today card's timeline: the day as a strip, with each event spanning its time in its
 // category's color, top to bottom. Done time is solid; time still ahead (the rest of an event
 // going on now, or a block later on the Plan calendar) is tinted with an outline, the same
 // shape as done time. A Plan block whose time passed and isn't confirmed yet is dashed and
-// hollow; tapping it offers Done, Didn't happen or Change time. Blocks have soft rounded ends,
+// hollow; tapping it offers Done, Didn't happen or Change time. A Plan block still ahead (or
+// under way) opens the edit popup. Blocks have soft rounded ends,
 // square where two meet. A red line marks now.
 // Wide screens get one strip; phones get three shorter ones (morning, afternoon, evening),
 // so short events stay visible.
@@ -26,6 +29,8 @@ export type StripBlock = {
   over?: boolean;
   // A passed Plan block still to confirm (dashed, tappable)
   confirm?: ToConfirm;
+  // A Plan block still ahead: tapping it edits it
+  edit?: BlockDraft;
 };
 
 type DayStripProps = {
@@ -33,6 +38,8 @@ type DayStripProps = {
   // Midnight at the start of today, in the user's time zone
   dayStartMs: number;
   nowMs: number;
+  // For editing Plan blocks; left out when there's no Plan calendar
+  editor?: EditorSettings;
 };
 
 const HOUR = 3600 * 1000;
@@ -63,6 +70,7 @@ function Strip({
   nowHour,
   labels,
   onPick,
+  onEdit,
 }: {
   blocks: {
     id: string;
@@ -73,12 +81,14 @@ function Strip({
     ahead: boolean;
     over?: boolean;
     confirm?: ToConfirm;
+    edit?: BlockDraft;
   }[];
   from: number;
   to: number;
   nowHour: number;
   labels: number[];
   onPick: (block: ToConfirm) => void;
+  onEdit?: (draft: BlockDraft) => void;
 }) {
   const span = to - from;
   const left = (hour: number) => `${((hour - from) / span) * 100}%`;
@@ -159,6 +169,7 @@ function Strip({
                   ? { background: stripeOf(block.color) }
                   : { backgroundColor: block.color }),
           };
+          const edit = block.edit;
           return confirm ? (
             <button
               key={`${block.id}-confirm`}
@@ -166,6 +177,16 @@ function Strip({
               title={label}
               aria-label={`${label}. Confirm`}
               onClick={() => onPick(confirm)}
+              className="absolute cursor-pointer hover:brightness-95"
+              style={style}
+            />
+          ) : edit && onEdit ? (
+            <button
+              key={`${block.id}-edit`}
+              type="button"
+              title={`${label}. Edit`}
+              aria-label={`${label}. Edit`}
+              onClick={() => onEdit(edit)}
               className="absolute cursor-pointer hover:brightness-95"
               style={style}
             />
@@ -203,7 +224,10 @@ function Strip({
   );
 }
 
-export default function DayStrip({ blocks, dayStartMs, nowMs }: DayStripProps) {
+export default function DayStrip({ blocks, dayStartMs, nowMs, editor }: DayStripProps) {
+  // The Plan block being edited
+  const [editing, setEditing] = useState<BlockDraft | null>(null);
+  const onEdit = editor ? setEditing : undefined;
   // The passed Plan block tapped, to confirm under the timeline
   const [picked, setPicked] = useState<ToConfirm | null>(null);
   const [settled, setSettled] = useState(false);
@@ -251,7 +275,7 @@ export default function DayStrip({ blocks, dayStartMs, nowMs }: DayStripProps) {
   return (
     <div>
       <div className="hidden sm:block">
-        <Strip blocks={items} from={from} to={to} nowHour={nowHour} labels={wideLabels} onPick={pick} />
+        <Strip blocks={items} from={from} to={to} nowHour={nowHour} labels={wideLabels} onPick={pick} onEdit={onEdit} />
       </div>
 
       <div className="space-y-2 sm:hidden">
@@ -265,10 +289,13 @@ export default function DayStrip({ blocks, dayStartMs, nowMs }: DayStripProps) {
               nowHour={nowHour}
               labels={[period.from, period.to]}
               onPick={pick}
+              onEdit={onEdit}
             />
           </div>
         ))}
       </div>
+
+      {editor && editing && <PlanEditor settings={editor} draft={editing} onClose={() => setEditing(null)} />}
 
       {/* The tapped block: Done, Didn't happen or Change time */}
       {picked && (
