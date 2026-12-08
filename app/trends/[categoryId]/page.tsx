@@ -5,8 +5,10 @@ import ReconnectGoogle from "@/components/reconnect-google";
 import { formatHours } from "@/lib/hours";
 import { createClient } from "@/lib/supabase/server";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
+import { loadPlanRates } from "@/lib/trend-goals";
 import { loadTrends, type TrendCategory } from "@/lib/trends";
 import PatternsCard from "../patterns-card";
+import PlansCard from "../plans-card";
 import RangePicker from "../range-picker";
 
 type CategoryTrendsProps = {
@@ -14,8 +16,8 @@ type CategoryTrendsProps = {
   searchParams: Promise<{ range?: string }>;
 };
 
-// One category up close: the same Patterns card as Trends, for just this category,
-// plus its top events
+// One category up close: the same Patterns card as Trends, for just this category, how much of
+// its planned time happened, and its top events
 export default async function CategoryTrendsPage({ params, searchParams }: CategoryTrendsProps) {
   const supabase = await createClient();
   const {
@@ -38,6 +40,11 @@ export default async function CategoryTrendsPage({ params, searchParams }: Categ
 
   const trends = sync?.status === "ok" ? await loadTrends(sync.timeZone, range) : null;
   const category = trends?.categories.find((candidate) => candidate.id === categoryId);
+
+  // How much of this category's planned time happened (none until there are two weeks of answers)
+  const planRates =
+    sync?.status === "ok" && trends && category ? await loadPlanRates(sync.timeZone, trends.weeks, category.id) : null;
+  const showPlans = planRates && planRates.weeks.some((week) => week.happened + week.missed > 0);
 
   // Synced fine but this category has no time in this range (or doesn't exist)
   if (sync?.status === "ok" && !category) {
@@ -83,6 +90,7 @@ export default async function CategoryTrendsPage({ params, searchParams }: Categ
               weeks={trends.weeks}
               categories={[category]}
             />
+            {showPlans && <PlansCard rates={planRates} category={category} />}
             <TopEvents category={category} />
           </>
         )}

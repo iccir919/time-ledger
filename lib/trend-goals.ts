@@ -36,7 +36,12 @@ export type PlanRates = {
 // - No answer: fully covered by logged time, it happened. Otherwise, this week it's still
 //   waiting in the Inbox; in an earlier week it was never confirmed, so the logged part
 //   happened and the rest was missed.
-export async function loadPlanRates(timeZone: string, weeks: TrendWeek[]): Promise<PlanRates | null> {
+// With categoryId, only that category's plans count (for its own Trends page).
+export async function loadPlanRates(
+  timeZone: string,
+  weeks: TrendWeek[],
+  categoryId?: string
+): Promise<PlanRates | null> {
   const supabase = await createClient();
   const { data: first } = await supabase
     .from("plan_confirmations")
@@ -106,6 +111,9 @@ export async function loadPlanRates(timeZone: string, weeks: TrendWeek[]): Promi
     const span = { startMs: Date.parse(block.start_at), endMs: Date.parse(block.end_at) };
     const length = spanHours([span]);
     const category = categoryOf.get(nameKey(block.title));
+    if (categoryId && category?.id !== categoryId) {
+      continue;
+    }
     const parts = () => {
       const { logged, open } = coverage(span, category ? (loggedByCategory.get(category.id) ?? []) : []);
       return { logged: spanHours(logged), open: spanHours(open) };
