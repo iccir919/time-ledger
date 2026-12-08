@@ -337,7 +337,7 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
       <p className="mt-1 text-stone-600">{dateLabel.format(now)}</p>
 
       <div className="mt-6 flex flex-wrap items-start gap-4">
-        <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-4">
+        <div className="flex min-w-0 flex-[1.4_1_26rem] flex-col gap-4">
           {/* Today: done and planned totals, the day's timeline, its events in time order, each
               category's hours (planned ones against today's plan), and Add time */}
           <section className="rounded-xl border border-stone-200 bg-white p-5">
@@ -532,7 +532,7 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
         </div>
 
         {/* This week: each goal and limit as the same bar Week uses */}
-        <section className="min-w-0 flex-[1.4_1_26rem] rounded-xl border border-stone-200 bg-white p-5">
+        <section className="min-w-0 flex-[1_1_20rem] rounded-xl border border-stone-200 bg-white p-5">
           <div className="flex items-baseline justify-between gap-4">
             <div>
               <h2 className="font-semibold">This week</h2>
