@@ -9,7 +9,8 @@ type AppHeaderProps = {
   email: string | undefined;
 };
 
-const PAGES = [
+// The signed-in pages, in the header and the loading screen
+export const PAGES = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/budget", label: "Plan" },
   { href: "/trends", label: "Trends" },
