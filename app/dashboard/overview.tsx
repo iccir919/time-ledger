@@ -155,8 +155,9 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
     const doneBeforeToday = row.done - (actual[`${row.id}:${week.today}`] ?? 0);
     limitLeft.set(row.id, Math.max(0, row.goal - doneBeforeToday));
   }
-  // For editing Plan blocks from the timeline and the events list (none without a Plan calendar)
-  const editor: EditorSettings | undefined = calendar.hasPlanCalendar
+  // For editing Plan blocks and time logged in the app, from the timeline and the events list
+  const editor: EditorSettings | undefined =
+    calendar.hasPlanCalendar || calendar.hasLogCalendar
     ? {
         today: week.today,
         todayLabel: todayDay.label,
@@ -178,30 +179,32 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
     const endMs = Math.min(block.endMs, todayDay.endMs);
     const hours = (endMs - startMs) / HOUR_MS;
     if (block.kind === "tracked") {
+      // Time logged in the app (on the Log calendar) can be edited; other calendars are read-only
+      const edit = editor?.canLog ? block.draft : undefined;
       const doneEnd = Math.min(doneUntil(block.startMs, block.endMs, now), endMs);
       let isOver = false;
       if (doneEnd > startMs) {
         const doneHours = (doneEnd - startMs) / HOUR_MS;
         const left = block.categoryId ? limitLeft.get(block.categoryId) : undefined;
         if (left === undefined) {
-          stripBlocks.push({ ...base, startMs, endMs: doneEnd, ahead: false });
+          stripBlocks.push({ ...base, startMs, endMs: doneEnd, ahead: false, edit });
         } else {
           // Within the limit first, then the rest striped as over
           const within = Math.min(doneHours, left);
           limitLeft.set(block.categoryId!, left - within);
           const splitMs = startMs + within * HOUR_MS;
           if (within > 0) {
-            stripBlocks.push({ ...base, startMs, endMs: splitMs, ahead: false });
+            stripBlocks.push({ ...base, startMs, endMs: splitMs, ahead: false, edit });
           }
           if (doneEnd > splitMs) {
-            stripBlocks.push({ ...base, id: `${block.id}-over`, startMs: splitMs, endMs: doneEnd, ahead: false, over: true });
+            stripBlocks.push({ ...base, id: `${block.id}-over`, startMs: splitMs, endMs: doneEnd, ahead: false, over: true, edit });
             isOver = true;
           }
         }
       }
       if (endMs > doneEnd) {
         const aheadStart = Math.max(startMs, doneEnd);
-        stripBlocks.push({ ...base, startMs: aheadStart, endMs, ahead: true });
+        stripBlocks.push({ ...base, startMs: aheadStart, endMs, ahead: true, edit });
         // The part still ahead is on the calendar too, so the row's bar shows it outlined
         if (block.categoryId) {
           scheduledToday.set(block.categoryId, (scheduledToday.get(block.categoryId) ?? 0) + (endMs - aheadStart) / HOUR_MS);
@@ -214,12 +217,13 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
         hours,
         status: block.endMs <= now ? "done" : block.startMs < now ? "now" : "later",
         over: isOver,
+        edit,
       });
     } else if (endMs > now) {
       // A Plan calendar block still ahead, or under way now: drawn and counted whole until it
       // ends, since it isn't done until it's confirmed
       // Tapping it opens the edit popup
-      stripBlocks.push({ ...base, startMs, endMs, ahead: true, edit: block.draft });
+      stripBlocks.push({ ...base, startMs, endMs, ahead: true, edit: editor?.canPlan ? block.draft : undefined });
       dayEvents.push({
         ...base,
         startMs: block.startMs,
@@ -228,7 +232,7 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
         status: block.startMs < now ? "now" : "planned",
         plan: true,
         over: false,
-        edit: block.draft,
+        edit: editor?.canPlan ? block.draft : undefined,
       });
       if (block.categoryId) {
         scheduledToday.set(block.categoryId, (scheduledToday.get(block.categoryId) ?? 0) + hours);

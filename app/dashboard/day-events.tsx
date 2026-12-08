@@ -22,7 +22,7 @@ export type DayEvent = {
   plan?: boolean;
   // Some of its done time is past the category's weekly limit
   over: boolean;
-  // A Plan block still ahead: tapping the row edits it
+  // A Plan block still ahead, or time logged in the app: tapping the row edits it
   edit?: BlockDraft;
 };
 

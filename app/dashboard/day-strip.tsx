@@ -29,7 +29,7 @@ export type StripBlock = {
   over?: boolean;
   // A passed Plan block still to confirm (dashed, tappable)
   confirm?: ToConfirm;
-  // A Plan block still ahead: tapping it edits it
+  // A Plan block still ahead, or time logged in the app: tapping it edits it
   edit?: BlockDraft;
 };
 
