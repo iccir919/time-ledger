@@ -163,7 +163,7 @@ export default async function CategoriesPage() {
                       <input type="hidden" name="id" value={category.id} />
                       <button
                         aria-label={`Delete ${category.name}`}
-                        className="rounded-md px-2 py-1 text-sm text-stone-400 transition-colors hover:bg-red-50 hover:text-red-700"
+                        className="w-16 rounded-md py-1 text-center text-sm text-stone-400 transition-colors hover:bg-red-50 hover:text-red-700"
                       >
                         Delete
                       </button>
@@ -201,7 +201,7 @@ export default async function CategoriesPage() {
                     </label>
                   ))}
                 </fieldset>
-                <button className="rounded-md px-3 py-1 text-sm font-medium text-accent transition-colors hover:bg-accent-soft">
+                <button className="w-16 rounded-md py-1 text-center text-sm font-medium text-accent transition-colors hover:bg-accent-soft">
                   Add
                 </button>
               </form>

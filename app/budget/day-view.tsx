@@ -60,12 +60,12 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
   // Hours of passed Plan blocks still to confirm
   const waiting: Record<string, number> = {};
   const confirmById = new Map(toConfirm.map((block) => [block.id, block]));
-  // Done time this day without a category yet, for the inbox nudge
+    // Hours of events this day without a category yet (whole events, as the Inbox lists them)
   let uncategorizedHours = 0;
   for (const block of data.blocks) {
     if (!block.categoryId) {
       if (block.kind === "tracked") {
-        uncategorizedHours += hoursInside(block.startMs, doneUntil(block.startMs, block.endMs, now), day.startMs, day.endMs);
+                uncategorizedHours += hoursInside(block.startMs, block.endMs, day.startMs, day.endMs);
       }
       continue;
     }
