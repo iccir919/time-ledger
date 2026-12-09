@@ -8,6 +8,25 @@ import { formatHours } from "@/lib/hours";
 // or "at most" (a limit; going past is over). A goal of 0 is always "at most".
 export type GoalDirection = "at_least" | "at_most";
 
+// What a category is for, set on the category: a goal (more of), a limit (less of), or track
+// (just see where it goes). It decides its section, and the direction of its week goals.
+export type CategoryKind = "goal" | "limit" | "track";
+
+export const KINDS: { key: CategoryKind; label: string; hint: string }[] = [
+  { key: "goal", label: "Goal", hint: "time you want more of" },
+  { key: "limit", label: "Limit", hint: "time you want less of" },
+  { key: "track", label: "Track only", hint: "just see where it goes" },
+];
+
+export function kindOf(value: string | null | undefined): CategoryKind {
+  return value === "goal" || value === "limit" ? value : "track";
+}
+
+// The direction a kind's goals point (track has none; treated as "at least" for day goals)
+export function directionOfKind(kind: CategoryKind): GoalDirection {
+  return kind === "limit" ? "at_most" : "at_least";
+}
+
 export function directionOf(goal: number, direction: GoalDirection | null | undefined): GoalDirection {
   return goal === 0 ? "at_most" : (direction ?? "at_least");
 }

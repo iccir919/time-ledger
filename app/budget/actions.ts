@@ -4,7 +4,7 @@ import { addDays, format, parseISO } from "date-fns";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { syncCalendars, syncPlanBlocks } from "@/lib/sync-events";
-import type { GoalDirection } from "@/lib/goals";
+import { directionOfKind, kindOf } from "@/lib/goals";
 import {
   deleteGoogleEvent,
   getGoogleEventLink,
@@ -18,26 +18,22 @@ const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export type GoalResult = { error?: string };
 
-// Save one category's goal for one week: its hours and which way it points.
-// Called when a goal field loses focus or its min / max switch is clicked.
+// Save one category's goal for one week (its hours). Which way it points comes from the
+// category: a Goal points "at least", a Limit "at most"; Track only has none.
 // null (an emptied field) removes the goal, and so does a goal of 0; a limit of 0 is kept
 // ("none at all").
-export async function saveGoal(
-  weekStart: string,
-  categoryId: string,
-  hours: number | null,
-  direction: GoalDirection = "at_least"
-): Promise<GoalResult> {
-  if (
-    !DATE_PATTERN.test(weekStart) ||
-    !categoryId ||
-    (hours !== null && !Number.isFinite(hours)) ||
-    (direction !== "at_least" && direction !== "at_most")
-  ) {
+export async function saveGoal(weekStart: string, categoryId: string, hours: number | null): Promise<GoalResult> {
+  if (!DATE_PATTERN.test(weekStart) || !categoryId || (hours !== null && !Number.isFinite(hours))) {
     return { error: "Couldn't save that goal." };
   }
 
   const supabase = await createClient();
+  const { data: category } = await supabase.from("categories").select("kind").eq("id", categoryId).maybeSingle();
+  const kind = kindOf(category?.kind);
+  if (kind === "track" && hours !== null) {
+    return { error: "This category is Track only. Make it a Goal or Limit on the Categories page first." };
+  }
+  const direction = directionOfKind(kind);
 
   const { error } =
     hours === null || (hours === 0 && direction === "at_least")
@@ -112,24 +108,32 @@ export async function copyLastWeekGoals(formData: FormData) {
   }
 
   const supabase = await createClient();
-  const { data: previous, error } = await supabase
-    .from("weekly_budgets")
-    .select("category_id, goal, direction")
-    .eq("week_start", previousWeekStart);
+  const [{ data: previous, error }, { data: categories, error: categoriesError }] = await Promise.all([
+    supabase.from("weekly_budgets").select("category_id, goal").eq("week_start", previousWeekStart),
+    supabase.from("categories").select("id, kind"),
+  ]);
 
-  if (error) {
-    throw new Error(error.message);
+  if (error || categoriesError) {
+    throw new Error((error ?? categoriesError)!.message);
   }
 
-  if (previous.length === 0) {
+  // Each goal comes over pointing the way its category is set now; Track only categories (and
+  // 0h goals of Goal categories) are left out
+  const kinds = new Map(categories.map((category) => [category.id, kindOf(category.kind)]));
+  const copies = previous.filter((row) => {
+    const kind = kinds.get(row.category_id) ?? "track";
+    return kind === "limit" || (kind === "goal" && Number(row.goal) > 0);
+  });
+
+  if (copies.length === 0) {
     return;
   }
 
   const { error: copyError } = await supabase.from("weekly_budgets").upsert(
-    previous.map((row) => ({
+    copies.map((row) => ({
       category_id: row.category_id,
       goal: row.goal,
-      direction: row.direction,
+      direction: directionOfKind(kinds.get(row.category_id)!),
       week_start: weekStart,
     })),
     { onConflict: "category_id,week_start" }

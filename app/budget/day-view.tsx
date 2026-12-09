@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { loadCalendarData } from "@/lib/calendar-data";
-import { directionOf, type GoalDirection } from "@/lib/goals";
+import { directionOf, directionOfKind, kindOf, type GoalDirection } from "@/lib/goals";
 import { PLAN_CALENDAR_NAME } from "@/lib/plan-calendar";
 import { formatHours } from "@/lib/hours";
 import { doneUntil } from "@/lib/plan-math";
@@ -91,7 +91,13 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
     }
   }
 
-  const directions: Record<string, GoalDirection> = {};
+  // What each category is for (its section), and which way its goals point: the week's goal
+  // as saved if it has one, otherwise from what it's for
+  const categories = data.groups.flatMap((group) => group.categories);
+  const kinds = Object.fromEntries(categories.map((category) => [category.id, kindOf(category.kind)]));
+  const directions: Record<string, GoalDirection> = Object.fromEntries(
+    categories.map((category) => [category.id, directionOfKind(kinds[category.id])])
+  );
   const goalHours: Record<string, number> = {};
   for (const row of goalsResult.data) {
     directions[row.category_id] = directionOf(Number(row.goal), row.direction as GoalDirection);
@@ -114,10 +120,9 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
   // is only what was typed; calendar time is measured against it.
   const typed = new Map(dayPlansResult.data.map((row) => [row.category_id, Number(row.planned_hours)]));
   const planOf = (categoryId: string) => typed.get(categoryId) ?? 0;
-  const isGoal = (categoryId: string) => directions[categoryId] === "at_least" && (goalHours[categoryId] ?? 0) > 0;
-  // Limits get a row today and later too, so a day limit can be set
-  const isLimit = (categoryId: string) => directions[categoryId] === "at_most";
-  const categories = data.groups.flatMap((group) => group.categories);
+  // Goals and limits get a row today and later, so a day goal or limit can be set
+  const isGoal = (categoryId: string) => kinds[categoryId] === "goal";
+  const isLimit = (categoryId: string) => kinds[categoryId] === "limit";
   const shown = (categoryId: string) =>
     typed.has(categoryId) ||
     (done[categoryId] ?? 0) > 0.005 ||
@@ -135,6 +140,7 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
       done: done[category.id] ?? 0,
       scheduled: scheduled[category.id] ?? 0,
       toConfirm: waiting[category.id] ?? 0,
+      kind: kinds[category.id],
       direction: directions[category.id] ?? "at_least",
       over:
         directions[category.id] === "at_most"
@@ -179,10 +185,11 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
             date={day.date}
             state={state}
             rows={rows}
-            // Categories without a goal or limit that aren't listed, for "Plan another category"
+            // Goals and Limits that aren't listed, for "Plan another category" (Track only
+            // categories have no day goals, so they're never offered)
             others={categories
-              .filter((category) => !shown(category.id) && !directions[category.id])
-              .map((category) => ({ id: category.id, name: category.name, color: category.color }))}
+              .filter((category) => !shown(category.id) && kinds[category.id] !== "track")
+              .map((category) => ({ id: category.id, name: category.name, color: category.color, kind: kinds[category.id] }))}
             weekHref={planHref("week", day.date)}
           />
           {uncategorizedHours > 0 && (

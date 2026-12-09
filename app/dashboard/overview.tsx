@@ -5,7 +5,7 @@ import { spanHours } from "@/lib/plan-coverage";
 import { loadToConfirm } from "@/lib/plan-confirm";
 import { loadCalendarTime } from "@/lib/calendar-plans";
 import { clockHours } from "@/lib/clock-time";
-import { directionOf, type GoalDirection } from "@/lib/goals";
+import { directionOf, kindOf, type GoalDirection } from "@/lib/goals";
 import { formatHours } from "@/lib/hours";
 import { doneSoFar, doneUntil, hoursByDay, sumByCategory } from "@/lib/plan-math";
 import { createClient } from "@/lib/supabase/server";
@@ -114,13 +114,16 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
     { title: "Limits", rows: goalRows.filter((row) => row.isLimit) },
   ].filter((group) => group.rows.length > 0);
 
-  // Categories without a goal this week that still have time done or planned, so their
-  // activity shows too. Their bars share one scale: the busiest of them fills the bar.
+  // Tracking only categories (and Goals or Limits with no hours set this week) that still have
+  // time done or planned, so their activity shows too. Their bars share one scale: the busiest
+  // of them fills the bar.
   const goalIds = new Set(goalRows.map((row) => row.id));
   const noGoalRows = categories
     .filter((category) => !goalIds.has(category.id))
     .map((category) => ({
       ...category,
+      // A Goal or Limit that just has no hours this week says so
+      unset: kindOf(category.kind) !== "track",
       done: doneByCategory.get(category.id) ?? 0,
       ...calendarOf(category.id),
     }))
@@ -609,10 +612,10 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                 </div>
               ))}
 
-              {/* Categories without a goal: their hours, on a shared scale, with no goal tick */}
+              {/* Tracking only: their hours, on a shared scale, with no goal tick */}
               {noGoalRows.length > 0 && (
                 <div className="mt-5">
-                  <h3 className="text-xs font-medium text-stone-500">No goal</h3>
+                  <h3 className="text-xs font-medium text-stone-500">Tracking only</h3>
                   <ul className="mt-3 space-y-4">
                     {noGoalRows.map((row) => (
                       <li key={row.id} className="text-sm">
@@ -620,6 +623,7 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                           <span className="flex min-w-0 items-center gap-2 font-medium">
                             <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
                             <span className="truncate">{row.name}</span>
+                            {row.unset && <span className="shrink-0 text-xs font-normal text-stone-500">no hours set</span>}
                           </span>
                           <span className="shrink-0 font-medium tabular-nums">
                             {row.ahead > 0.005

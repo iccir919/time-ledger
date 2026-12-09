@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import type { GoalDirection } from "@/lib/goals";
+import type { CategoryKind, GoalDirection } from "@/lib/goals";
 import GoalMeter from "@/components/goal-meter";
 import HoursInput from "@/components/hours-input";
 import { formatHours } from "@/lib/hours";
@@ -22,13 +22,14 @@ export type DayPlanRow = {
   scheduled: number;
   // Hours of passed Plan blocks still to confirm (dashed in the bar)
   toConfirm: number;
-  // The week's goal direction
+  // What the category is for (its section), and which way its goals point
+  kind: CategoryKind;
   direction: GoalDirection;
   // For a limit: how far the week is past it, by the end of this day
   over: number;
 };
 
-type OtherCategory = { id: string; name: string; color: string };
+type OtherCategory = { id: string; name: string; color: string; kind: CategoryKind };
 
 type DayPlanProps = {
   date: string;
@@ -82,7 +83,7 @@ export default function DayPlan({
       done: 0,
       scheduled: 0,
       toConfirm: 0,
-      direction: "at_least",
+      direction: category.kind === "limit" ? ("at_most" as const) : ("at_least" as const),
       over: 0,
     }));
   const allRows = [...rows, ...addedRows];
@@ -109,16 +110,17 @@ export default function DayPlan({
     savePlan(row, Math.max(0, Math.round((planOf(row) + change) * 4) / 4));
   }
 
-  // Goals and limits read differently ("done" vs "used"), so with both, each gets a heading
-  const goalRows = allRows.filter((row) => row.direction !== "at_most");
-  const limitRows = allRows.filter((row) => row.direction === "at_most");
+  // A heading for each kind there is: Goals, Limits, Tracking only (none when there's one kind)
+  const kindSections: { title: string | null; rows: DayPlanRow[] }[] = [
+    { title: "Goals", rows: allRows.filter((row) => row.kind === "goal") },
+    { title: "Limits", rows: allRows.filter((row) => row.kind === "limit") },
+    { title: "Tracking only", rows: allRows.filter((row) => row.kind === "track") },
+  ].filter((section) => section.rows.length > 0);
+  // Only goals (or only limits): no heading needed. Tracking only always says so.
   const sections =
-    goalRows.length > 0 && limitRows.length > 0
-      ? [
-          { title: "Goals", rows: goalRows },
-          { title: "Limits", rows: limitRows },
-        ]
-      : [{ title: null, rows: allRows }];
+    kindSections.length === 1 && kindSections[0].title !== "Tracking only"
+      ? [{ ...kindSections[0], title: null }]
+      : kindSections;
 
   const nameOf = (row: DayPlanRow) => (
     <span className="flex min-w-0 items-center gap-2 font-medium">
@@ -207,6 +209,8 @@ export default function DayPlan({
             waiting > EPSILON ? `${formatHours(waiting)} to confirm` : null,
             `${formatHours(planned)} planned`,
             `${formatHours(total)} done + planned`,
+            // A tracked category's hours for the day, if set: just a number to compare with
+            row.kind === "track" && set && plan > 0 ? `of ${formatHours(plan)}` : null,
           ]
             .filter(Boolean)
             .join(" · ");
@@ -215,6 +219,21 @@ export default function DayPlan({
       <li key={row.id}>
         <div className="flex items-center justify-between gap-3">
           {nameOf(row)}
+          {/* Track only: an optional number of hours for the day, a plain field with no label
+              or stepper, so it doesn't read as a goal to hit */}
+          {row.kind === "track" && (
+            <HoursInput
+              key={`${row.id}:${typedOf(row)}`}
+              value={typedOf(row)}
+              onSave={(hours) => savePlan(row, hours)}
+              label={`${row.name} hours for the day`}
+              placeholder="– h"
+              unit
+              quiet
+              className="w-16"
+            />
+          )}
+          {row.kind !== "track" && (
           <span className="flex shrink-0 items-center gap-1.5">
             <span className="mr-1 text-xs text-stone-500">
               {state === "today" ? "Today's" : "Day"} {isLimit ? "limit" : "goal"}
@@ -247,6 +266,7 @@ export default function DayPlan({
               +
             </button>
           </span>
+          )}
         </div>
 
         {(plan > 0 || total > EPSILON) && (

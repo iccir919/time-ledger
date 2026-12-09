@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useState, type ReactNode } from "react";
-import { directionOf, type GoalDirection } from "@/lib/goals";
+import { directionOf, directionOfKind, kindOf, type GoalDirection } from "@/lib/goals";
 import { cardFold, sectionFold } from "@/lib/folds";
 import GoalMeter, { calendarStyle, missedStyle, stripeOf } from "@/components/goal-meter";
 import HourLines, { linesFor } from "@/components/hour-lines";
@@ -14,7 +14,8 @@ import { useFolds } from "./use-folds";
 
 export type WeekTableGoal = { goal: number; direction: GoalDirection };
 
-type Category = { id: string; name: string; color: string };
+// kind: what it's for (goal, limit or track), set on the Categories page
+type Category = { id: string; name: string; color: string; kind: string };
 type Day = { date: string; weekday: string; dayNumber: string };
 
 type WeekTableProps = {
@@ -53,8 +54,8 @@ function counted(done: number, waiting: number, planned: number) {
   return done + waiting + planned;
 }
 
-// Plan → Week: one row per category, in three groups: goals, limits, and categories without a
-// goal. Each section folds, and on phones each category's card folds too. Each row has the goal, then every day
+// Plan → Week: one row per category, in three groups by what each category is for: Goals,
+// Limits and Tracking only. Each section folds, and on phones each category's card folds too. Each row has the goal, then every day
 // in the same shape (the plan, a bar, what was done), then the week as one bar against the goal.
 export default function WeekTable({
   weekStart,
@@ -82,8 +83,6 @@ export default function WeekTable({
     setPlans(typed);
     setGoals(initialGoals);
   }
-  // The min / max switch for categories without a goal yet
-  const [pendingDirections, setPendingDirections] = useState<Record<string, GoalDirection>>({});
   const [error, setError] = useState<string | null>(null);
   // A brief "Saved" beside the name of the row that was just edited. It sits in the page
   // rather than floating, because a floating one left copies behind when a phone scrolled.
@@ -108,8 +107,8 @@ export default function WeekTable({
   const plannedOf = (categoryId: string, date: string) => planned[keyOf(categoryId, date)] ?? 0;
   const waitingOf = (categoryId: string, date: string) => toConfirm[keyOf(categoryId, date)] ?? 0;
   const doneOf = (categoryId: string, date: string) => actual[keyOf(categoryId, date)] ?? 0;
-  const directionFor = (categoryId: string) =>
-    goals[categoryId]?.direction ?? pendingDirections[categoryId] ?? "at_least";
+  // Which way a category's goals point comes from what it's for
+  const kindFor = (category: Category) => kindOf(category.kind);
 
   async function savePlan(categoryId: string, date: string, hours: number | null) {
     const key = keyOf(categoryId, date);
@@ -126,6 +125,7 @@ export default function WeekTable({
   }
 
   async function saveGoalFor(categoryId: string, hours: number | null, direction: GoalDirection) {
+    // direction: the category's (from its kind); the server works it out the same way
     const before = goals[categoryId];
     setError(null);
     setGoals((current) => {
@@ -138,7 +138,7 @@ export default function WeekTable({
       }
       return next;
     });
-    const result = await saveGoal(weekStart, categoryId, hours, direction);
+    const result = await saveGoal(weekStart, categoryId, hours);
     if (result.error) {
       setGoals((current) => {
         const next = { ...current };
@@ -155,20 +155,11 @@ export default function WeekTable({
     }
   }
 
-  function toggleDirection(categoryId: string) {
-    const next: GoalDirection = directionFor(categoryId) === "at_least" ? "at_most" : "at_least";
-    const goal = goals[categoryId];
-    if (goal) {
-      saveGoalFor(categoryId, goal.goal, next);
-    } else {
-      setPendingDirections((current) => ({ ...current, [categoryId]: next }));
-    }
-  }
-
   // Everything each row needs, worked out once for both layouts
   const rows = categories.map((category) => {
     const goal = goals[category.id];
-    const direction = directionFor(category.id);
+    const kind = kindFor(category);
+    const direction = directionOfKind(kind);
     // used: the running total by the end of each day, for a limit's bars
     let used = 0;
     const cells = days.map((day) => {
@@ -201,11 +192,11 @@ export default function WeekTable({
     const hasHours = cells.some((cell) => cell.plan > 0 || cell.counts > 0);
     // The row's biggest day, so its day bars share one scale and their lengths compare
     const dayScale = Math.max(0, ...cells.map((cell) => Math.max(cell.plan, cell.counts)));
-    return { category, goal, direction, cells, done, waiting, ahead, dayGoals, missed, hasHours, dayScale };
+    return { category, kind, goal, direction, cells, done, waiting, ahead, dayGoals, missed, hasHours, dayScale };
   });
   type Row = (typeof rows)[number];
 
-  // No goal: categories with hours this week (done, typed or on the calendar) first, then the
+  // Tracking only: categories with hours this week (done, typed or on the calendar) first, then the
   // rest, each in the usual order. Read from what the server sent, not what's being typed, so
   // a row doesn't jump away while you edit it; it moves after the save comes back.
   const withHours = new Set(
@@ -223,9 +214,9 @@ export default function WeekTable({
   type Cell = Row["cells"][number];
 
   const groups = [
-    { key: "goals", title: "Goals", rows: rows.filter((row) => row.goal?.direction === "at_least") },
-    { key: "limits", title: "Limits", rows: rows.filter((row) => row.goal?.direction === "at_most") },
-    { key: "none", title: "No goal", rows: noGoalOrder(rows.filter((row) => !row.goal)) },
+    { key: "goals", title: "Goals", rows: rows.filter((row) => row.kind === "goal") },
+    { key: "limits", title: "Limits", rows: rows.filter((row) => row.kind === "limit") },
+    { key: "none", title: "Tracking only", rows: noGoalOrder(rows.filter((row) => row.kind === "track")) },
   ].filter((group) => group.rows.length > 0);
 
   // Sections start open; folding one is remembered in a cookie, so the server draws it the
@@ -254,21 +245,15 @@ export default function WeekTable({
     );
   };
 
+  // The week's hours for a Goal or Limit (which one comes from the category, set on the
+  // Categories page). Track only rows have none.
   const goalControls = (row: Row, compact: boolean) => (
     <div className="flex items-center gap-1.5">
-      <button
-        type="button"
-        onClick={() => toggleDirection(row.category.id)}
-        aria-label={`${row.category.name}: ${row.direction === "at_most" ? "a limit (max)" : "a goal (min)"}. Switch`}
-        className="h-9 w-12 shrink-0 rounded-md border border-stone-200 bg-white text-center text-xs font-medium text-stone-600 hover:bg-stone-50"
-      >
-        {row.direction === "at_most" ? "max" : "min"}
-      </button>
       <HoursInput
         key={`${row.category.id}:${row.goal?.goal ?? ""}`}
         value={row.goal?.goal ?? null}
         onSave={(hours) => saveGoalFor(row.category.id, hours, row.direction)}
-        label={`${row.category.name} goal for the week, in hours`}
+        label={`${row.category.name} ${row.direction === "at_most" ? "limit" : "goal"} for the week, in hours`}
         placeholder="-"
         allowZero={row.direction === "at_most"}
         className={compact ? "w-14" : "w-16"}
@@ -348,9 +333,31 @@ export default function WeekTable({
       );
     }
     const box = "flex h-11 w-[3.75rem] flex-col items-center justify-center gap-0.5 rounded-lg border";
+    // Track only: a plain number for the day, no "goal" label or box until hovered, so an empty
+    // day reads as nothing rather than something to fill in. Past days show what was set.
+    const trackOnly = row.kind === "track";
     return (
       <div className="flex flex-col items-center gap-1.5">
-        {cell.state === "past" ? (
+        {trackOnly ? (
+          <div className={`${box} border-transparent`}>
+            {cell.state === "past" ? (
+              <span className={`text-sm tabular-nums ${cell.plan ? "text-stone-700" : "text-stone-300"}`}>
+                {cell.plan ? formatHours(cell.plan) : "–"}
+              </span>
+            ) : (
+              <HoursInput
+                key={`${row.category.id}:${cell.day.date}:${cell.typed}`}
+                value={cell.typed || null}
+                onSave={(hours) => savePlan(row.category.id, cell.day.date, hours)}
+                label={`${row.category.name} hours for ${cell.day.weekday} ${cell.day.dayNumber}`}
+                placeholder="–"
+                unit
+                quiet
+                className="w-14"
+              />
+            )}
+          </div>
+        ) : cell.state === "past" ? (
           <div className={`${box} border-transparent bg-stone-100`}>
             <span className="text-[10px] leading-none text-stone-500">goal</span>
             <span className={`text-sm font-medium tabular-nums ${cell.plan ? "text-stone-900" : "text-stone-400"}`}>
@@ -579,14 +586,16 @@ export default function WeekTable({
       >
         <div className="space-y-3.5">
 
-          {/* The week's goal, at the top and labelled so it reads as the goal */}
-          <div className="rounded-xl bg-stone-50 px-3 py-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium">Week goal</span>
-              {goalControls(row, true)}
+          {/* The week's goal or limit, at the top and labelled (Track only has none) */}
+          {row.kind !== "track" && (
+            <div className="rounded-xl bg-stone-50 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium">{row.kind === "limit" ? "Week limit" : "Week goal"}</span>
+                {goalControls(row, true)}
+              </div>
+              <p className="mt-1 text-xs text-stone-500">{lastWeekText(row.category.id)}</p>
             </div>
-            <p className="mt-1 text-xs text-stone-500">{lastWeekText(row.category.id)}</p>
-          </div>
+          )}
 
           {/* The key, above the chart: what its parts add up to for the week */}
           {weekTracked ? (
@@ -683,7 +692,20 @@ export default function WeekTable({
               <div className="font-medium">{pickedLabel}</div>
               {pickedNote && <div className="text-xs text-stone-500">{pickedNote}</div>}
             </div>
-            {editable && (
+            {/* Track only: a plain hours field for the day, no stepper */}
+            {editable && row.kind === "track" && (
+              <HoursInput
+                key={`${row.category.id}:${picked.day.date}:${picked.typed}`}
+                value={picked.typed || null}
+                onSave={(hours) => savePlan(row.category.id, picked.day.date, hours)}
+                label={`${row.category.name} hours for ${picked.day.weekday} ${picked.day.dayNumber}`}
+                placeholder="– h"
+                unit
+                quiet
+                className="w-16"
+              />
+            )}
+            {editable && row.kind !== "track" && (
               <div className="flex shrink-0 items-center gap-1.5">
                 {/* The label sits with the number it names */}
                 <span className="mr-1 text-xs text-stone-500">Goal</span>
@@ -728,7 +750,7 @@ export default function WeekTable({
       {/* Tablets and up: one table */}
       {/* Scrolls inside itself, so the header row can stay at the top while the rows scroll */}
       <div className="hidden max-h-[calc(100dvh-8rem)] overflow-auto rounded-xl border border-stone-200 bg-white md:block">
-        {/* Fixed column widths, so changing a goal or its min / max never moves anything */}
+        {/* Fixed column widths, so changing a goal never moves anything */}
         <table className="w-full min-w-[76rem] table-fixed border-collapse text-sm">
           <colgroup>
             <col className="w-40" />
@@ -778,8 +800,10 @@ export default function WeekTable({
                         </span>
                       </td>
                       <td className="px-3 py-3">
-                        {goalControls(row, false)}
-                        <div className="mt-1 text-xs text-stone-500">{lastWeekText(row.category.id)}</div>
+                        {row.kind !== "track" && goalControls(row, false)}
+                        <div className={`text-xs text-stone-500 ${row.kind !== "track" ? "mt-1" : ""}`}>
+                          {lastWeekText(row.category.id)}
+                        </div>
                       </td>
                       {row.cells.map((cell) => (
                         <td

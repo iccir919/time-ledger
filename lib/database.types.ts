@@ -25,14 +25,14 @@ export type Database = {
           Tables: {
             "categories": {
                   Row: {
-                    "color": string,"created_at": string,"group_id": string,"id": string,"name": string,"sort_order": number,"user_id": string
+                    "color": string,"created_at": string,"group_id": string,"id": string,"kind": string,"name": string,"sort_order": number,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "color"?: string,"created_at"?: string,"group_id": string,"id"?: string,"name": string,"sort_order"?: number,"user_id"?: string
+                    "color"?: string,"created_at"?: string,"group_id": string,"id"?: string,"kind"?: string,"name": string,"sort_order"?: number,"user_id"?: string
                   }
                   Update: {
-                    "color"?: string,"created_at"?: string,"group_id"?: string,"id"?: string,"name"?: string,"sort_order"?: number,"user_id"?: string
+                    "color"?: string,"created_at"?: string,"group_id"?: string,"id"?: string,"kind"?: string,"name"?: string,"sort_order"?: number,"user_id"?: string
                   }
                   Relationships: [
                     {

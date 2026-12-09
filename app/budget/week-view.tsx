@@ -30,7 +30,7 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
     await Promise.all([
       supabase
         .from("category_groups")
-        .select("id, name, categories(id, name, color)")
+        .select("id, name, categories(id, name, color, kind)")
         .order("sort_order")
         .order("sort_order", { referencedTable: "categories" }),
       supabase.from("weekly_budgets").select("category_id, goal, direction").eq("week_start", week.weekStart),
@@ -145,8 +145,12 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
 
       {showHint && (
         <p className="mt-6 rounded-xl border border-dashed border-stone-300 px-5 py-4 text-sm text-stone-600">
-          Set a week goal (min) or limit (max) for a category, then a day goal for each day. Your
-          calendars fill in what's planned and done.
+          Set the hours for each Goal and Limit, then a day goal for any day. Your calendars fill in
+          what&apos;s planned and done. Whether a category is a Goal, Limit or Track only is set on the{" "}
+          <Link href="/categories" className="font-medium text-accent hover:underline">
+            Categories
+          </Link>{" "}
+          page.
         </p>
       )}
 

@@ -25,6 +25,7 @@ export default function HoursInput({
   allowZero = false,
   unit = false,
   bare = false,
+  quiet = false,
   shown,
   hint,
   className = "",
@@ -39,6 +40,9 @@ export default function HoursInput({
   unit?: boolean;
   // No border or height of its own, for sitting inside a box that has them
   bare?: boolean;
+  // No border until hovered or focused, with a faint placeholder: an optional number that
+  // shouldn't look like something to fill in (a Track only category's hours for a day)
+  quiet?: boolean;
   // What the field shows while not being edited, when that differs from what was typed (a day's
   // plan can be larger than its typed hours, from the calendar). Editing starts from value.
   shown?: number | null;
@@ -90,10 +94,12 @@ export default function HoursInput({
           event.currentTarget.blur();
         }
       }}
-      className={`text-center text-sm tabular-nums placeholder:text-stone-400 focus:outline-none ${
+      className={`text-center text-sm tabular-nums focus:outline-none ${
         bare
-          ? "border-0 bg-transparent p-0"
-          : "h-9 rounded-md border border-stone-200 bg-white focus:border-accent focus:ring-2 focus:ring-accent/30"
+          ? "border-0 bg-transparent p-0 placeholder:text-stone-400"
+          : quiet
+            ? "h-8 rounded-md border border-transparent bg-transparent placeholder:text-stone-300 hover:border-stone-200 focus:border-accent focus:ring-2 focus:ring-accent/30"
+            : "h-9 rounded-md border border-stone-200 bg-white placeholder:text-stone-400 focus:border-accent focus:ring-2 focus:ring-accent/30"
       } ${className}`}
     />
   );

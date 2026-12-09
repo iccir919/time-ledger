@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import AppHeader from "@/components/app-header";
 import ColorPicker from "@/components/color-picker";
 import { categoryColors } from "@/lib/colors";
+import { KINDS, kindOf } from "@/lib/goals";
 import {
   addCategory,
   addGroup,
@@ -11,6 +12,7 @@ import {
   deleteGroup,
   renameCategory,
   renameGroup,
+  setCategoryKind,
   updateCategoryColor,
 } from "./actions";
 
@@ -27,7 +29,7 @@ export default async function CategoriesPage() {
   // Each group, with its categories nested inside
   const { data: groups, error } = await supabase
     .from("category_groups")
-    .select("id, name, categories(id, name, color)")
+    .select("id, name, categories(id, name, color, kind)")
     .order("sort_order")
     .order("sort_order", { referencedTable: "categories" });
 
@@ -43,7 +45,8 @@ export default async function CategoriesPage() {
         <h1 className="text-2xl font-semibold tracking-tight">Categories</h1>
         <p className="mt-2 text-stone-600">
           The jobs you give your hours. Click a name to rename it, then press
-          Enter to save. Click a color dot to change it.
+          Enter to save. Click a color dot to change it. Goal is time you want more of, Limit is
+          time you want less of, and Track only just shows where it goes.
         </p>
 
         {groups.length === 0 && (
@@ -94,7 +97,7 @@ export default async function CategoriesPage() {
                 {group.categories.map((category) => (
                   <li
                     key={category.id}
-                    className="flex items-center gap-3 px-5 py-2"
+                    className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2"
                   >
                     {/* Color dot: click it to pick a new color */}
                     <details className="relative">
@@ -125,7 +128,7 @@ export default async function CategoriesPage() {
                         ))}
                       </div>
                     </details>
-                    <form action={renameCategory} className="flex-1">
+                    <form action={renameCategory} className="min-w-32 flex-1">
                       <input type="hidden" name="id" value={category.id} />
                       <input
                         name="name"
@@ -134,6 +137,27 @@ export default async function CategoriesPage() {
                         maxLength={50}
                         className="w-full rounded-md bg-transparent px-2 py-1 text-sm outline-none hover:bg-stone-50 focus:bg-stone-50 focus:ring-2 focus:ring-accent/30"
                       />
+                    </form>
+                    {/* What it's for: each choice saves right away */}
+                    <form action={setCategoryKind} className="flex rounded-lg bg-stone-100 p-0.5" aria-label={`What ${category.name} is for`}>
+                      <input type="hidden" name="id" value={category.id} />
+                      {KINDS.map((kind) => {
+                        const on = kindOf(category.kind) === kind.key;
+                        return (
+                          <button
+                            key={kind.key}
+                            name="kind"
+                            value={kind.key}
+                            aria-pressed={on}
+                            title={`${kind.label}: ${kind.hint}`}
+                            className={`whitespace-nowrap rounded-md px-2 py-1 text-xs transition-colors ${
+                              on ? "bg-white font-medium text-stone-900 shadow-sm" : "text-stone-500 hover:text-stone-800"
+                            }`}
+                          >
+                            {kind.label}
+                          </button>
+                        );
+                      })}
                     </form>
                     <form action={deleteCategory}>
                       <input type="hidden" name="id" value={category.id} />
@@ -148,10 +172,10 @@ export default async function CategoriesPage() {
                 ))}
               </ul>
 
-              {/* Add a category to this group */}
+              {/* Add a category to this group, and say what it's for (Track only unless picked) */}
               <form
                 action={addCategory}
-                className="flex items-center gap-3 border-t border-stone-100 px-5 py-3"
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-stone-100 px-5 py-3"
               >
                 <input type="hidden" name="group_id" value={group.id} />
                 {/* New categories match the last color in their group */}
@@ -164,8 +188,19 @@ export default async function CategoriesPage() {
                   placeholder="Add a category"
                   required
                   maxLength={50}
-                  className="flex-1 rounded-md px-2 py-1 text-sm outline-none placeholder:text-stone-400 focus:ring-2 focus:ring-accent/30"
+                  className="min-w-32 flex-1 rounded-md px-2 py-1 text-sm outline-none placeholder:text-stone-400 focus:ring-2 focus:ring-accent/30"
                 />
+                <fieldset className="flex rounded-lg bg-stone-100 p-0.5">
+                  <legend className="sr-only">What it&apos;s for</legend>
+                  {KINDS.map((kind) => (
+                    <label key={kind.key} title={`${kind.label}: ${kind.hint}`} className="cursor-pointer">
+                      <input type="radio" name="kind" value={kind.key} defaultChecked={kind.key === "track"} className="peer sr-only" />
+                      <span className="block whitespace-nowrap rounded-md px-2 py-1 text-xs text-stone-500 peer-checked:bg-white peer-checked:font-medium peer-checked:text-stone-900 peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-accent/30">
+                        {kind.label}
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
                 <button className="rounded-md px-3 py-1 text-sm font-medium text-accent transition-colors hover:bg-accent-soft">
                   Add
                 </button>

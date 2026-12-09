@@ -1,8 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { directionOfKind, kindOf } from "@/lib/goals";
 import { createClient } from "@/lib/supabase/server";
 import { starterCategories } from "@/lib/starter-categories";
+import { getWeek } from "@/lib/week";
 
 // Read a name from a form, trimmed and capped at 50 characters
 function readName(formData: FormData) {
@@ -93,7 +95,7 @@ export async function addCategory(formData: FormData) {
 
   const { error } = await supabase
     .from("categories")
-    .insert({ name, group_id: groupId, color, sort_order: count ?? 0 });
+    .insert({ name, group_id: groupId, color, kind: kindOf(String(formData.get("kind") ?? "")), sort_order: count ?? 0 });
 
   if (error) {
     throw new Error(error.message);
@@ -207,4 +209,52 @@ export async function updateCategoryColor(formData: FormData) {
   }
 
   revalidatePath("/categories");
+}
+// Change what a category is for (Goal, Limit or Track only). From this week on, its week goals
+// follow: Track only removes them, and Goal or Limit turns them that way. Past weeks keep what
+// they were, so their history doesn't change.
+export async function setCategoryKind(formData: FormData) {
+  const id = String(formData.get("id") ?? "");
+  const kind = kindOf(String(formData.get("kind") ?? ""));
+  if (!id) {
+    return;
+  }
+
+  const supabase = await createClient();
+  const [{ error }, { data: settings }] = await Promise.all([
+    supabase.from("categories").update({ kind }).eq("id", id),
+    supabase.from("user_settings").select("time_zone").maybeSingle(),
+  ]);
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const weekStart = getWeek(settings?.time_zone ?? "UTC").weekStart;
+  // Track only has no week goals; a 0h goal means nothing, so those go too
+  if (kind !== "limit") {
+    let removal = supabase.from("weekly_budgets").delete().eq("category_id", id).gte("week_start", weekStart);
+    if (kind === "goal") {
+      removal = removal.eq("goal", 0);
+    }
+    const { error: removeError } = await removal;
+    if (removeError) {
+      throw new Error(removeError.message);
+    }
+  }
+  // The rest point the new way
+  if (kind !== "track") {
+    const { error: turnError } = await supabase
+      .from("weekly_budgets")
+      .update({ direction: directionOfKind(kind) })
+      .eq("category_id", id)
+      .gte("week_start", weekStart);
+    if (turnError) {
+      throw new Error(turnError.message);
+    }
+  }
+
+  revalidatePath("/categories");
+  revalidatePath("/budget");
+  revalidatePath("/dashboard");
+  revalidatePath("/trends");
 }

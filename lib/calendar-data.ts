@@ -31,10 +31,11 @@ export async function loadCalendarData(userId: string, timeZone: string, week: C
       .eq("calendar.hidden", false)
       .lt("start_at", week.end.toISOString())
       .gt("end_at", week.start.toISOString()),
-    // Groups with their categories: the popup's dropdown, and the colors for plan blocks
+    // Groups with their categories: the popup's dropdown, the colors for plan blocks, and
+    // what each is for (Day's sections)
     supabase
       .from("category_groups")
-      .select("id, name, categories(id, name, color)")
+      .select("id, name, categories(id, name, color, kind)")
       .order("sort_order")
       .order("sort_order", { referencedTable: "categories" }),
     supabase.from("user_settings").select("plan_calendar_id, log_calendar_id").maybeSingle(),
