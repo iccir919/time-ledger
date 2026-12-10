@@ -142,8 +142,6 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
   // Today: each category with hours typed for today, done against that plan, and each
   // category with time today even without a plan (shown as just its hours)
   const todayDay = calendar.days.find((day) => day.date === week.today)!;
-  const limitIds = new Set(goalRows.filter((row) => row.isLimit).map((row) => row.id));
-  const limitById = new Map(goalRows.filter((row) => row.isLimit).map((row) => [row.id, row]));
 
   // Today's timeline and events list: tracked events (solid up to now, outlined after) and
   // Plan calendar blocks that haven't started yet (outlined). Done time past a weekly limit is
@@ -268,9 +266,8 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
       scheduled: scheduledToday.get(category.id) ?? 0,
       // Passed Plan blocks still to confirm (dashed in the bar)
       waiting: waitingToday.get(category.id) ?? 0,
-      isLimit: limitIds.has(category.id),
-      // For a limit: the week's limit and how much of it is used so far, today included
-      limit: limitById.get(category.id) ?? null,
+      // What it's for decides its table: Goals, Limits or Tracking only
+      kind: kindOf(category.kind),
     }));
   const doneToday = clockHours(
     calendar.blocks
@@ -308,8 +305,6 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
   const anyWaiting = [...goalRows, ...noGoalRows].some((row) => row.waiting > 0.005);
   const anyOnCalendar = [...goalRows, ...noGoalRows].some((row) => row.scheduled > 0.005);
   const anyOver = goalRows.some((row) => row.isLimit && row.done > row.goal + 0.005);
-  // A Today row: the whole row is a link to Plan, Day, with a light background on hover
-  const rowLink = "-mx-2 block rounded-lg px-2 py-2 hover:bg-stone-50";
 
   const legend = (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-stone-500">
@@ -381,64 +376,11 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                 </Link>
               </p>
             ) : (
-              // Each row links to Plan, Day
-              <div className="mt-5">
-                <h3 className="text-xs font-medium text-stone-500">By category</h3>
-              <ul className="mt-1 space-y-1">
-                {todayRows.map((row) => {
-                  // No day goal and nothing on the calendar still to come (often a limit): just
-                  // today's done hours, and for a limit past its weekly limit, how far over
-                  if (row.plan <= 0.005 && row.waiting + row.scheduled <= 0.005) {
-                    const weekOver = row.limit ? row.limit.done - row.limit.goal : 0;
-                    return (
-                      <li key={row.id}>
-                        <Link href="/budget?view=day" className={rowLink}>
-                          <span className="flex items-baseline justify-between gap-3 text-sm">
-                            <span className="flex min-w-0 items-center gap-2 font-medium">
-                              <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
-                              <span className="truncate">{row.name}</span>
-                            </span>
-                            <span className="shrink-0 tabular-nums text-stone-500">
-                              <span className="font-semibold text-stone-900">{formatHours(row.done)}</span> done
-                              {weekOver > 0.005 && <> · {formatHours(weekOver)} over</>}
-                              <span aria-hidden="true" className="ml-1.5 text-stone-400">›</span>
-                            </span>
-                          </span>
-                        </Link>
-                      </li>
-                    );
-                  }
-                  return (
-                    <li key={row.id}>
-                      <Link href="/budget?view=day" className={rowLink}>
-                        <span className="flex items-baseline justify-between gap-3 text-sm">
-                          <span className="flex min-w-0 items-center gap-2 font-medium">
-                            <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
-                            <span className="truncate">{row.name}</span>
-                          </span>
-                          <span className="shrink-0 tabular-nums text-stone-500">
-                            <span className="font-semibold text-stone-900">{formatHours(row.done)}</span> done
-                            {row.waiting > 0.005 && <> · {formatHours(row.waiting)} to confirm</>}
-                            {row.scheduled > 0.005 && <> · {formatHours(row.scheduled)} planned</>}
-                            {row.plan > 0.005 && <> · {formatHours(row.plan)} goal</>}
-                            <span aria-hidden="true" className="ml-1.5 text-stone-400">›</span>
-                          </span>
-                        </span>
-                        {/* Today's calendar time: done, to confirm, planned; the tick is today's goal */}
-                        <GoalMeter
-                          className="mt-2"
-                          color={row.color}
-                          done={row.done}
-                          toConfirm={row.waiting}
-                          ahead={row.scheduled}
-                          scheduled={row.scheduled}
-                          target={row.plan > 0.005 ? row.plan : null}
-                        />
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
+              // A table per kind, each row's name linking to Plan, Day
+              <div className="mt-5 space-y-5">
+                <TodayTable title="Goals" last="Goal" rows={todayRows.filter((row) => row.kind === "goal")} />
+                <TodayTable title="Limits" last="Limit" rows={todayRows.filter((row) => row.kind === "limit")} />
+                <TodayTable title="Tracking only" rows={todayRows.filter((row) => row.kind === "track")} />
               </div>
             )}
 
@@ -675,5 +617,93 @@ function InboxIcon() {
         strokeLinejoin="round"
       />
     </svg>
+  );
+}
+
+type TodayRow = {
+  id: string;
+  name: string;
+  color: string;
+  // Today's goal or limit (typed for the day), 0 when none
+  plan: number;
+  done: number;
+  // Calendar time still ahead today, and passed Plan blocks still to confirm
+  scheduled: number;
+  waiting: number;
+};
+
+// One of the Today card's tables: each category's done, planned and done + planned today,
+// then its day goal or limit (left out for Tracking only), with a total row. On phones only
+// done + planned and the goal or limit show. Hidden when it has no rows.
+function TodayTable({ title, last, rows }: { title: string; last?: string; rows: TodayRow[] }) {
+  if (rows.length === 0) {
+    return null;
+  }
+  const planned = (row: TodayRow) => row.scheduled + row.waiting;
+  const sum = (pick: (row: TodayRow) => number) => rows.reduce((total, row) => total + pick(row), 0);
+  const show = (hours: number) => formatHours(hours);
+  const side = "hidden px-2 text-right font-normal sm:table-cell";
+  const cell = "px-2 text-right";
+
+  return (
+    <div>
+      <h3 className="text-xs font-medium text-stone-500">{title}</h3>
+      <table className="mt-1 w-full text-sm tabular-nums">
+        <thead>
+          <tr className="text-[11px] text-stone-500">
+            <th className="py-1.5 text-left font-normal">
+              <span className="sr-only">Category</span>
+            </th>
+            <th className={side}>Done</th>
+            <th className={side}>Planned</th>
+            <th className={`${cell} font-medium text-stone-700`}>Done + planned</th>
+            {last && <th className={`${cell} pr-0 font-normal`}>{last}</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.id} className="border-t border-stone-100 align-top">
+              <td className="py-2.5 pr-2">
+                <Link href="/budget?view=day" className="flex min-w-0 items-center gap-2 hover:underline">
+                  <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
+                  <span className="truncate">{row.name}</span>
+                </Link>
+                {/* Done solid, to confirm dashed, planned outlined; the tick is the goal or limit */}
+                <GoalMeter
+                  className="mt-1.5 max-w-36"
+                  height={4}
+                  color={row.color}
+                  done={row.done}
+                  toConfirm={last === "Limit" ? 0 : row.waiting}
+                  ahead={last === "Limit" ? 0 : row.scheduled}
+                  scheduled={last === "Limit" ? 0 : row.scheduled}
+                  target={last && row.plan > 0.005 ? row.plan : null}
+                  isLimit={last === "Limit"}
+                />
+              </td>
+              <td className={`${side} py-2.5 text-stone-500`}>{show(row.done)}</td>
+              <td className={`${side} py-2.5 text-stone-500`}>{show(planned(row))}</td>
+              <td className={`${cell} py-2.5 font-semibold`}>{show(row.done + planned(row))}</td>
+              {last && (
+                <td className={`${cell} py-2.5 pr-0`}>
+                  {row.plan > 0.005 ? show(row.plan) : <span className="text-stone-300">–</span>}
+                </td>
+              )}
+            </tr>
+          ))}
+        </tbody>
+        {rows.length > 1 && (
+          <tfoot>
+            <tr className="border-t-[1.5px] border-stone-200 font-semibold">
+              <td className="py-2 pr-2">Total</td>
+              <td className={`${side} py-2 font-semibold`}>{show(sum((row) => row.done))}</td>
+              <td className={`${side} py-2 font-semibold`}>{show(sum(planned))}</td>
+              <td className={`${cell} py-2`}>{show(sum((row) => row.done + planned(row)))}</td>
+              {last && <td className={`${cell} py-2 pr-0`}>{show(sum((row) => row.plan))}</td>}
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </div>
   );
 }
