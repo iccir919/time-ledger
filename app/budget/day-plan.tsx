@@ -41,17 +41,11 @@ type DayPlanProps = {
   weekHref: string;
 };
 
-// Below this, two hour counts are the same (floating point leftovers)
-const EPSILON = 0.005;
-
-const stepButton =
-  "flex size-8 items-center justify-center rounded-full border border-stone-200 bg-white text-lg text-stone-600 hover:bg-stone-50";
-
 // Plan → Day, beside the timeline: each category for the day, as one bar against the day's plan
 // (the same bar as Week: solid done, outlined for plan still ahead on the calendar, gray for plan
 // ahead with no time yet, hollow for missed on a past day, past the tick solid for a goal and
-// striped for a limit). Today and later, each goal and limit can be set for the day right here
-// with − and +, like the phone Week card. A 0h goal is a day off on purpose.
+// striped for a limit). Shown as the same tables as the Today card; today and later, the last
+// column is the box to set the day goal or limit in. A 0h goal is a day off on purpose.
 export default function DayPlan({
   date,
   state,
@@ -105,188 +99,132 @@ export default function DayPlan({
     }
   }
 
-  // − and + move the day goal by 15 minutes; stepping down reaches 0h (kept, not removed)
-  function stepPlan(row: DayPlanRow, change: number) {
-    savePlan(row, Math.max(0, Math.round((planOf(row) + change) * 4) / 4));
-  }
-
-  // A heading for each kind there is: Goals, Limits, Tracking only (none when there's one kind)
-  const kindSections: { title: string | null; rows: DayPlanRow[] }[] = [
-    { title: "Goals", rows: allRows.filter((row) => row.kind === "goal") },
-    { title: "Limits", rows: allRows.filter((row) => row.kind === "limit") },
-    { title: "Tracking only", rows: allRows.filter((row) => row.kind === "track") },
+  // One table for each kind there is: Goals, Limits, Tracking only (the same tables as Today)
+  const sections: { title: string; last: string; rows: DayPlanRow[] }[] = [
+    { title: "Goals", last: "Day goal", rows: allRows.filter((row) => row.kind === "goal") },
+    { title: "Limits", last: "Day limit", rows: allRows.filter((row) => row.kind === "limit") },
+    { title: "Tracking only", last: "Hours", rows: allRows.filter((row) => row.kind === "track") },
   ].filter((section) => section.rows.length > 0);
-  // Only goals (or only limits): no heading needed. Tracking only always says so.
-  const sections =
-    kindSections.length === 1 && kindSections[0].title !== "Tracking only"
-      ? [{ ...kindSections[0], title: null }]
-      : kindSections;
 
-  const nameOf = (row: DayPlanRow) => (
-    <span className="flex min-w-0 items-center gap-2 font-medium">
-      <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
-      <span className="truncate">{row.name}</span>
-    </span>
-  );
+  // Planned: passed Plan blocks still to confirm, and Plan blocks still ahead
+  const plannedOf = (row: DayPlanRow) => row.toConfirm + row.scheduled;
+  // Number columns have fixed widths so they sit together on the right; the name takes the rest
+  const side = "hidden w-[4.5rem] whitespace-nowrap pl-2 text-right font-normal sm:table-cell";
+  const cell = "w-[4.5rem] whitespace-nowrap pl-2 text-right";
+  const edit = "w-[5.25rem] whitespace-nowrap pl-2 text-right";
 
-  // A limit, or any row on a past day: read-only, as before
-  const readOnlyRow = (row: DayPlanRow) => {
-    const isLimit = row.direction === "at_most";
-    const plan = planOf(row);
-    // Done time without a plan this day (often a limit): just its hours, and how far over
-    // the week's limit is
-    if (plan === 0) {
+  // The last column: today and later, the box to type the day goal or limit in (the same box as
+  // the Week grid; empty is none set, 0 is kept). Track only gets a quiet field with no border,
+  // so it doesn't read as a goal. On a past day, just the number.
+  const lastCell = (row: DayPlanRow) => {
+    const value = typedOf(row);
+    if (!editable) {
+      return value === null ? <span className="text-stone-300">–</span> : formatHours(value);
+    }
+    if (row.kind === "track") {
       return (
-        <li key={row.id} className="flex items-baseline justify-between gap-3">
-          {nameOf(row)}
-          <span className="shrink-0 text-sm tabular-nums text-stone-500">
-            <span className="font-semibold text-stone-900">{formatHours(row.done)}</span> done
-            {row.over > EPSILON && <> · {formatHours(row.over)} over</>}
-          </span>
-        </li>
+        <HoursInput
+          key={`${row.id}:${value}`}
+          value={value}
+          onSave={(hours) => savePlan(row, hours)}
+          label={`${row.name} hours for the day`}
+          placeholder="– h"
+          unit
+          quiet
+          className="ml-auto w-16"
+        />
       );
     }
-    const past = row.done - plan;
-    // What's left of the plan: first any passed Plan blocks still to confirm (dashed), then the
-    // rest (ahead today, missed on a past day)
-    const left = Math.max(0, plan - row.done);
-    const waiting = Math.min(row.toConfirm, left);
-    const rest = left - waiting;
+    const word = row.kind === "limit" ? "limit" : "goal";
     return (
-      <li key={row.id}>
-        <div className="flex items-baseline justify-between gap-3">
-          {nameOf(row)}
-          <span className="shrink-0 text-sm tabular-nums text-stone-500">
-            <span className="font-semibold text-stone-900">{formatHours(row.done)}</span> done ·{" "}
-            {formatHours(plan)} goal
-            {isLimit && past > EPSILON && <> · {formatHours(past)} over</>}
-          </span>
-        </div>
-        <GoalMeter
-          className="mt-2.5"
-          color={row.color}
-          done={row.done}
-          toConfirm={waiting}
-          ahead={state === "past" ? 0 : rest}
-          scheduled={state === "past" ? 0 : Math.min(row.scheduled, rest)}
-          missed={state === "past" ? rest : 0}
-          target={plan}
-          isLimit={isLimit}
-        />
-      </li>
+      <HoursInput
+        key={`${row.id}:${value}`}
+        value={value}
+        onSave={(hours) => savePlan(row, hours)}
+        label={`${row.name} day ${word}, in hours`}
+        placeholder="–"
+        allowZero
+        unit
+        className="ml-auto w-16"
+      />
     );
   };
 
-  // A goal, limit (or a category without one) today or later: the day goal or limit to change
-  // with − and +, the bar of calendar time against it, then the numbers behind the bar
-  const editableRow = (row: DayPlanRow) => {
-    const isLimit = row.direction === "at_most";
+  // The bar under the name: solid done, dashed to confirm, outlined planned ahead (hollow for
+  // missed on a past day); the tick is the day goal or limit. A limit shows done only.
+  const meterOf = (row: DayPlanRow) => {
+    const isLimit = row.kind === "limit";
     const plan = planOf(row);
     const set = typedOf(row) !== null;
-    // The bar is only time on the calendar: done, passed Plan blocks still to confirm (dashed),
-    // and planned time still ahead (outlined). The tick is the day goal, so a gap before it is
-    // goal that isn't on the calendar yet; no day goal, no tick.
-    const waiting = row.toConfirm;
-    const planned = row.scheduled;
-    const total = row.done + waiting + planned;
-    // Facts only: "5h done · 0.5h planned · 5.5h done + planned", with "· 1h to confirm" after
-    // done when some is waiting (the goal is labelled next to its box)
-    // A limit: time used against it ("0.75h used · 0.25h left" or "0.25h over today's limit")
-    const dayLabel = state === "today" ? "today's" : "the day's";
-    const limitText = !set
-      ? `${formatHours(row.done)} used${row.over > EPSILON ? ` · ${formatHours(row.over)} over the week's limit` : ""}`
-      : row.done > plan + EPSILON
-        ? `${formatHours(row.done)} used · ${formatHours(row.done - plan)} over ${dayLabel} limit`
-        : `${formatHours(row.done)} used · ${formatHours(plan - row.done)} left`;
-    const dayText = isLimit
-      ? limitText
-      : set && plan === 0 && total <= EPSILON
-        ? "Day off: 0h goal"
-        : plan === 0 && total <= EPSILON
-        ? "Nothing planned"
-        : [
-            `${formatHours(row.done)} done`,
-            waiting > EPSILON ? `${formatHours(waiting)} to confirm` : null,
-            `${formatHours(planned)} planned`,
-            `${formatHours(total)} done + planned`,
-            // A tracked category's hours for the day, if set: just a number to compare with
-            row.kind === "track" && set && plan > 0 ? `of ${formatHours(plan)}` : null,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-
+    const left = Math.max(0, plan - row.done);
+    const waiting = isLimit ? 0 : row.toConfirm;
+    const missed = state === "past" && !isLimit ? Math.max(0, left - Math.min(row.toConfirm, left)) : 0;
     return (
-      <li key={row.id}>
-        <div className="flex items-center justify-between gap-3">
-          {nameOf(row)}
-          {/* Track only: an optional number of hours for the day, a plain field with no label
-              or stepper, so it doesn't read as a goal to hit */}
-          {row.kind === "track" && (
-            <HoursInput
-              key={`${row.id}:${typedOf(row)}`}
-              value={typedOf(row)}
-              onSave={(hours) => savePlan(row, hours)}
-              label={`${row.name} hours for the day`}
-              placeholder="– h"
-              unit
-              quiet
-              className="w-16"
-            />
-          )}
-          {row.kind !== "track" && (
-          <span className="flex shrink-0 items-center gap-1.5">
-            <span className="mr-1 text-xs text-stone-500">
-              {state === "today" ? "Today's" : "Day"} {isLimit ? "limit" : "goal"}
-            </span>
-            <button
-              type="button"
-              onClick={() => stepPlan(row, -0.25)}
-              disabled={plan === 0}
-              aria-label={`${row.name}: day ${isLimit ? "limit" : "goal"} 15 minutes less`}
-              className={`${stepButton} disabled:opacity-40`}
-            >
-              −
-            </button>
-            <HoursInput
-              key={`${row.id}:${typedOf(row)}`}
-              value={typedOf(row)}
-              onSave={(hours) => savePlan(row, hours)}
-              label={`${row.name} day ${isLimit ? "limit" : "goal"}, in hours`}
-              placeholder="–"
-              allowZero
-              unit
-              className="w-14"
-            />
-            <button
-              type="button"
-              onClick={() => stepPlan(row, 0.25)}
-              aria-label={`${row.name}: day ${isLimit ? "limit" : "goal"} 15 minutes more`}
-              className={stepButton}
-            >
-              +
-            </button>
-          </span>
-          )}
-        </div>
+      <GoalMeter
+        className="mt-2 mr-6"
+        color={row.color}
+        done={row.done}
+        toConfirm={waiting}
+        ahead={isLimit || state === "past" ? 0 : row.scheduled}
+        scheduled={isLimit || state === "past" ? 0 : row.scheduled}
+        missed={missed}
+        // A limit's tick shows even at 0h (all of it is over); Track only has no tick
+        target={row.kind !== "track" && set && (plan > 0 || isLimit) ? plan : null}
+        isLimit={isLimit}
+      />
+    );
+  };
 
-        {(plan > 0 || total > EPSILON) && (
-          <GoalMeter
-            className="mt-2.5"
-            color={row.color}
-            done={row.done}
-            toConfirm={waiting}
-            ahead={planned}
-            scheduled={planned}
-            // A limit's tick shows even at 0h (all of it is over)
-            target={set && (plan > 0 || isLimit) ? plan : null}
-            isLimit={isLimit}
-          />
-        )}
-
-        <div className="mt-1.5 flex min-h-7 items-center justify-between gap-3 text-xs text-stone-500">
-          <span className="tabular-nums">{dayText}</span>
-        </div>
-      </li>
+  const table = (section: { title: string; last: string; rows: DayPlanRow[] }) => {
+    const sum = (pick: (row: DayPlanRow) => number) =>
+      section.rows.reduce((total, row) => total + pick(row), 0);
+    return (
+      <div key={section.title} className="mt-5">
+        <h3 className="text-xs font-medium text-stone-500">{section.title}</h3>
+        <table className="mt-1 w-full text-sm tabular-nums">
+          <thead>
+            <tr className="text-[11px] text-stone-500">
+              <th className="py-1.5 text-left font-normal">
+                <span className="sr-only">Category</span>
+              </th>
+              <th className={side}>Done</th>
+              <th className={side}>Planned</th>
+              <th className={`${cell} w-[6.75rem] font-medium text-stone-700`}>Done + planned</th>
+              <th className={`${edit} font-normal`}>{section.last}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {section.rows.map((row) => (
+              <tr key={row.id} className="border-t border-stone-100 align-top">
+                <td className="py-2.5 pr-2">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
+                    <span className="truncate">{row.name}</span>
+                  </span>
+                  {meterOf(row)}
+                </td>
+                <td className={`${side} py-2.5 text-stone-500`}>{formatHours(row.done)}</td>
+                <td className={`${side} py-2.5 text-stone-500`}>{formatHours(plannedOf(row))}</td>
+                <td className={`${cell} py-2.5 font-semibold`}>{formatHours(row.done + plannedOf(row))}</td>
+                <td className={`${edit} py-1.5`}>
+                  <div className="flex justify-end">{lastCell(row)}</div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          {section.rows.length > 1 && (
+            <tfoot>
+              <tr className="border-t-[1.5px] border-stone-200 font-semibold">
+                <td className="py-2 pr-2">Total</td>
+                <td className={`${side} py-2 font-semibold`}>{formatHours(sum((row) => row.done))}</td>
+                <td className={`${side} py-2 font-semibold`}>{formatHours(sum(plannedOf))}</td>
+                <td className={`${cell} py-2`}>{formatHours(sum((row) => row.done + plannedOf(row)))}</td>
+                <td className={`${edit} py-2`}>{formatHours(sum(planOf))}</td>
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </div>
     );
   };
 
@@ -311,16 +249,7 @@ export default function DayPlan({
           )}
         </p>
       ) : (
-        sections.map((section) => (
-          <div key={section.title ?? "all"} className="mt-4">
-            {section.title && <h3 className="mb-3 text-xs font-medium text-stone-500">{section.title}</h3>}
-            <ul className="space-y-4">
-              {section.rows.map((row) =>
-                editable ? editableRow(row) : readOnlyRow(row)
-              )}
-            </ul>
-          </div>
-        ))
+        sections.map(table)
       )}
 
       {/* Plan a category that has no goal or limit (and isn't listed yet) */}
