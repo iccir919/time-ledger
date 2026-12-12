@@ -244,7 +244,7 @@ export default function PlanBlockDialog({
 
           <div>
             <div className="flex items-end gap-3">
-              <label className="block flex-1 text-sm">
+              <label className="block min-w-0 flex-1 text-sm">
                 <span className="text-stone-600">Start</span>
                 <input
                   type="time"
@@ -253,11 +253,11 @@ export default function PlanBlockDialog({
                   onChange={(event) => setStart(event.target.value)}
                   step={900}
                   required
-                  className="mt-1 w-full rounded-md border border-stone-200 px-2 py-2 text-sm"
+                  className="mt-1 w-full min-w-0 appearance-none rounded-md border border-stone-200 bg-white px-2 py-2 text-sm"
                 />
               </label>
-              <span className="pb-2 text-sm text-stone-400">to</span>
-              <label className="block flex-1 text-sm">
+              <span className="shrink-0 pb-2.5 text-sm text-stone-400">to</span>
+              <label className="block min-w-0 flex-1 text-sm">
                 <span className="text-stone-600">End</span>
                 <input
                   type="time"
@@ -266,7 +266,7 @@ export default function PlanBlockDialog({
                   onChange={(event) => setEnd(event.target.value)}
                   step={900}
                   required
-                  className="mt-1 w-full rounded-md border border-stone-200 px-2 py-2 text-sm"
+                  className="mt-1 w-full min-w-0 appearance-none rounded-md border border-stone-200 bg-white px-2 py-2 text-sm"
                 />
               </label>
             </div>

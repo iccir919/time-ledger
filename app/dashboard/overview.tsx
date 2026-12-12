@@ -642,8 +642,9 @@ function TodayTable({ title, last, rows }: { title: string; last?: string; rows:
   const planned = (row: TodayRow) => row.scheduled + row.waiting;
   const sum = (pick: (row: TodayRow) => number) => rows.reduce((total, row) => total + pick(row), 0);
   const show = (hours: number) => formatHours(hours);
-  const side = "hidden px-2 text-right font-normal sm:table-cell";
-  const cell = "px-2 text-right";
+  // Number columns have fixed widths so they sit together on the right; the name column takes the rest
+  const side = "hidden w-[4.5rem] whitespace-nowrap pl-2 text-right font-normal sm:table-cell";
+  const cell = "w-[4.5rem] whitespace-nowrap pl-2 text-right";
 
   return (
     <div>
@@ -656,8 +657,8 @@ function TodayTable({ title, last, rows }: { title: string; last?: string; rows:
             </th>
             <th className={side}>Done</th>
             <th className={side}>Planned</th>
-            <th className={`${cell} font-medium text-stone-700`}>Done + planned</th>
-            {last && <th className={`${cell} pr-0 font-normal`}>{last}</th>}
+            <th className={`${cell} w-[6.75rem] font-medium text-stone-700`}>Done + planned</th>
+            {last && <th className={`${cell} font-normal`}>{last}</th>}
           </tr>
         </thead>
         <tbody>
@@ -670,8 +671,8 @@ function TodayTable({ title, last, rows }: { title: string; last?: string; rows:
                 </Link>
                 {/* Done solid, to confirm dashed, planned outlined; the tick is the goal or limit */}
                 <GoalMeter
-                  className="mt-1.5 max-w-36"
-                  height={4}
+                  className="mt-2 mr-6"
+                  height={8}
                   color={row.color}
                   done={row.done}
                   toConfirm={last === "Limit" ? 0 : row.waiting}
@@ -685,7 +686,7 @@ function TodayTable({ title, last, rows }: { title: string; last?: string; rows:
               <td className={`${side} py-2.5 text-stone-500`}>{show(planned(row))}</td>
               <td className={`${cell} py-2.5 font-semibold`}>{show(row.done + planned(row))}</td>
               {last && (
-                <td className={`${cell} py-2.5 pr-0`}>
+                <td className={`${cell} py-2.5`}>
                   {row.plan > 0.005 ? show(row.plan) : <span className="text-stone-300">–</span>}
                 </td>
               )}
@@ -699,7 +700,7 @@ function TodayTable({ title, last, rows }: { title: string; last?: string; rows:
               <td className={`${side} py-2 font-semibold`}>{show(sum((row) => row.done))}</td>
               <td className={`${side} py-2 font-semibold`}>{show(sum(planned))}</td>
               <td className={`${cell} py-2`}>{show(sum((row) => row.done + planned(row)))}</td>
-              {last && <td className={`${cell} py-2 pr-0`}>{show(sum((row) => row.plan))}</td>}
+              {last && <td className={`${cell} py-2`}>{show(sum((row) => row.plan))}</td>}
             </tr>
           </tfoot>
         )}
