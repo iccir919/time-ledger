@@ -375,34 +375,15 @@ export default function WeekTable({
             />
           </label>
         )}
-        <GoalMeter
-          className="w-[3.75rem]"
-          height={6}
-          color={row.category.color}
-          done={cell.done}
-          // A limit's bar is time used against the day's limit (striped past it)
-          toConfirm={isLimit ? 0 : cell.waiting}
-          ahead={isLimit ? 0 : cell.ahead}
-          scheduled={isLimit ? 0 : cell.ahead}
-          target={cell.plan || null}
-          isLimit={isLimit}
-          missed={!isLimit && cell.state === "past" ? Math.max(0, cell.plan - cell.done - cell.waiting) : 0}
-          scaleTo={row.dayScale}
-          label={(isLimit ? limitDayText(cell) : dayCellText(cell)) || undefined}
-        />
-        <div
-          className={`h-4 whitespace-nowrap text-xs tabular-nums ${
-            isLimit && cell.plan > 0 && cell.done > cell.plan + 0.005 ? "text-rose-700" : "text-stone-500"
-          }`}
-        >
+        {/* Just the hours under the box: no bar, it couldn't show a small gap at this size */}
+        <div className="h-4 whitespace-nowrap text-xs tabular-nums text-stone-500">
           {isLimit ? limitDayText(cell) : dayCellText(cell)}
         </div>
       </div>
     );
   };
 
-  // The week: the day goals added up and the week goal on top, then the sum written out (done +
-  // day goals ahead = total), and how far short of the week goal (or over) that is. Each day counts once: a past
+  // The week: one total (done + what's ahead) against the week goal, the bar, then the two parts. Each day counts once: a past
   // day counts what was done; today and later count the bigger of the day goal and the day's
   // calendar time (done, to confirm and Plan blocks). Then the bar.
   const weekCell = (row: Row) => {
@@ -420,36 +401,21 @@ export default function WeekTable({
     const ahead = Math.max(0, onTrack - row.done);
     return (
       <div>
-        {(row.dayGoals > 0 || target !== null) && (
-          <p className="flex flex-wrap gap-x-3 text-xs tabular-nums text-stone-500">
-            {row.dayGoals > 0 && (
-              <span>
-                Daily {isLimit ? "limits" : "goals"} total{" "}
-                <span className="font-medium text-stone-900">{formatHours(row.dayGoals)}</span>
-              </span>
-            )}
-            {target !== null && (
-              <span>
-                week {isLimit ? "limit" : "goal"} <span className="font-medium text-stone-900">{formatHours(target)}</span>
-              </span>
-            )}
-          </p>
-        )}
-        {/* The sum, written out: done + day goals ahead = the week's total */}
-        <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-3 tabular-nums">
-          <span className="text-xs text-stone-600">
-            {ahead > 0.005 ? (
+        {/* One answer: done + what's ahead, against the week goal (or limit) */}
+        <p className="tabular-nums">
+          <span className="text-lg font-semibold text-stone-900">{formatHours(onTrack)}</span>{" "}
+          <span className="text-xs text-stone-500">
+            {target !== null ? (
               <>
-                {formatHours(row.done)} done + {formatHours(ahead)} day {isLimit ? "limits" : "goals"} ahead ={" "}
-                <span className="text-base font-semibold text-stone-900">{formatHours(onTrack)}</span>
+                of <span className="font-medium text-stone-900">{formatHours(target)}</span> week {isLimit ? "limit" : "goal"}
               </>
+            ) : ahead > 0.005 ? (
+              "total"
             ) : (
-              <>
-                <span className="text-base font-semibold text-stone-900">{formatHours(row.done)}</span> done
-              </>
+              "done"
             )}
           </span>
-        </div>
+        </p>
         <GoalMeter
           className="mt-2"
           height={10}
@@ -466,6 +432,12 @@ export default function WeekTable({
             target === null ? "" : ` of ${formatHours(target)} ${isLimit ? "limit" : "goal"}`
           }`}
         />
+        {ahead > 0.005 && (
+          <p className="mt-2 text-xs tabular-nums text-stone-500">
+            <span className="font-medium text-stone-900">{formatHours(row.done)}</span> done +{" "}
+            <span className="font-medium text-stone-900">{formatHours(ahead)}</span> ahead
+          </p>
+        )}
       </div>
     );
   };
