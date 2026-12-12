@@ -101,6 +101,9 @@ export default function WeekTable({
   const stateOf = (date: string): DayState => (date < today ? "past" : date === today ? "today" : "future");
   // The day goal (what was typed), and the calendar time measured against it
   const goalOf = (categoryId: string, date: string) => plans[keyOf(categoryId, date)] ?? 0;
+  // What was typed for the day: null when nothing is set, 0 when 0 was typed (a day off, or no
+  // time allowed under a limit)
+  const typedOf = (categoryId: string, date: string) => plans[keyOf(categoryId, date)] ?? null;
   const plannedOf = (categoryId: string, date: string) => planned[keyOf(categoryId, date)] ?? 0;
   const waitingOf = (categoryId: string, date: string) => toConfirm[keyOf(categoryId, date)] ?? 0;
   const doneOf = (categoryId: string, date: string) => actual[keyOf(categoryId, date)] ?? 0;
@@ -111,10 +114,20 @@ export default function WeekTable({
     const key = keyOf(categoryId, date);
     const before = plans[key];
     setError(null);
-    setPlans((current) => ({ ...current, [key]: hours ?? 0 }));
+    // Clearing a box removes the day's number; 0 is kept
+    const put = (current: Record<string, number>, value: number | null | undefined) => {
+      const next = { ...current };
+      if (value === null || value === undefined) {
+        delete next[key];
+      } else {
+        next[key] = value;
+      }
+      return next;
+    };
+    setPlans((current) => put(current, hours));
     const result = await saveDayPlan(date, categoryId, hours);
     if (result.error) {
-      setPlans((current) => ({ ...current, [key]: before ?? 0 }));
+      setPlans((current) => put(current, before));
       setError(result.error);
     } else {
       showSaved(categoryId);
@@ -171,7 +184,7 @@ export default function WeekTable({
         day,
         state,
         plan: dayGoal,
-        typed: dayGoal,
+        typed: typedOf(category.id, day.date),
         done,
         used,
         waiting,
@@ -293,41 +306,25 @@ export default function WeekTable({
             ? "0h done"
             : "";
 
+  // A limit's day: used time against that day's limit ("0.5h left", "0.5h over"), or just the
+  // time used when the day has no limit
+  const limitDayText = (cell: Cell) => {
+    if (cell.plan > 0 && cell.done > cell.plan + 0.005) {
+      return `${formatHours(cell.done - cell.plan)} over`;
+    }
+    if (cell.plan > 0 && cell.state === "today") {
+      return `${formatHours(cell.plan - cell.done)} left`;
+    }
+    return cell.done > 0.005 ? `${formatHours(cell.done)} used` : "";
+  };
+
+  // Every category has one box per day, labelled for what it is: "goal", "limit", or (Track
+  // only) plain hours. It's the same number as on the Day page.
   const dayCell = (row: Row, cell: Cell) => {
-    const isLimit = row.goal?.direction === "at_most";
+    const isLimit = row.kind === "limit";
+    const word = isLimit ? "limit" : "goal";
     if (cell.state === "past" && !weekTracked) {
       return <div className="text-xs text-stone-400">not tracked</div>;
-    }
-    if (isLimit && row.goal) {
-      // A day with nothing: a dash and an empty bar, no running total
-      const quiet = cell.state === "future" || cell.done === 0;
-      const shown = quiet ? 0 : cell.used;
-      const limit = row.goal.goal;
-      return (
-        <div className="flex flex-col items-center gap-1.5">
-          <div
-            className={`flex h-11 w-[3.75rem] items-center justify-center text-sm tabular-nums ${
-              cell.done > 0 ? "text-stone-900" : "text-stone-400"
-            }`}
-          >
-            {cell.state === "future" ? "" : cell.done > 0 ? formatHours(cell.done) : "-"}
-          </div>
-          <GoalMeter
-            className="w-[3.75rem]"
-            height={6}
-            headroom
-            color={row.category.color}
-            done={shown}
-            target={quiet ? null : limit}
-            isLimit
-            scaleTo={row.done}
-            label={quiet ? undefined : `${formatHours(shown)} used of a ${formatHours(limit)} limit this week`}
-          />
-          <div className="h-4 whitespace-nowrap text-xs tabular-nums text-stone-500">
-            {quiet ? "" : shown > limit ? `${formatHours(shown - limit)} over` : `${formatHours(shown)} of ${formatHours(limit)}`}
-          </div>
-        </div>
-      );
     }
     const box = "flex h-11 w-[3.75rem] flex-col items-center justify-center gap-0.5 rounded-lg border";
     // Track only: a plain number for the day, no "goal" label or box until hovered, so an empty
@@ -344,7 +341,7 @@ export default function WeekTable({
             ) : (
               <HoursInput
                 key={`${row.category.id}:${cell.day.date}:${cell.typed}`}
-                value={cell.typed || null}
+                value={cell.typed ?? null}
                 onSave={(hours) => savePlan(row.category.id, cell.day.date, hours)}
                 label={`${row.category.name} hours for ${cell.day.weekday} ${cell.day.dayNumber}`}
                 placeholder="–"
@@ -356,21 +353,22 @@ export default function WeekTable({
           </div>
         ) : cell.state === "past" ? (
           <div className={`${box} border-transparent bg-stone-100`}>
-            <span className="text-[10px] leading-none text-stone-500">goal</span>
-            <span className={`text-sm font-medium tabular-nums ${cell.plan ? "text-stone-900" : "text-stone-400"}`}>
-              {cell.plan ? formatHours(cell.plan) : "-"}
+            <span className="text-[10px] leading-none text-stone-500">{word}</span>
+            <span className={`text-sm font-medium tabular-nums ${cell.typed !== null ? "text-stone-900" : "text-stone-400"}`}>
+              {cell.typed !== null ? formatHours(cell.typed) : "-"}
             </span>
           </div>
         ) : (
           <label
             className={`${box} cursor-text border-stone-200 bg-white focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/30`}
           >
-            <span className="text-[10px] leading-none text-stone-500">goal</span>
+            <span className="text-[10px] leading-none text-stone-500">{word}</span>
             <HoursInput
               key={`${row.category.id}:${cell.day.date}:${cell.typed}`}
-              value={cell.typed || null}
+              value={cell.typed}
               onSave={(hours) => savePlan(row.category.id, cell.day.date, hours)}
-              label={`${row.category.name} day goal for ${cell.day.weekday} ${cell.day.dayNumber}, in hours`}
+              allowZero
+              label={`${row.category.name} day ${word} for ${cell.day.weekday} ${cell.day.dayNumber}, in hours`}
               unit
               bare
               className="w-12 font-medium"
@@ -382,53 +380,84 @@ export default function WeekTable({
           height={6}
           color={row.category.color}
           done={cell.done}
-          toConfirm={cell.waiting}
-          ahead={cell.ahead}
-          scheduled={cell.ahead}
+          // A limit's bar is time used against the day's limit (striped past it)
+          toConfirm={isLimit ? 0 : cell.waiting}
+          ahead={isLimit ? 0 : cell.ahead}
+          scheduled={isLimit ? 0 : cell.ahead}
           target={cell.plan || null}
           isLimit={isLimit}
-          missed={cell.state === "past" ? Math.max(0, cell.plan - cell.done - cell.waiting) : 0}
+          missed={!isLimit && cell.state === "past" ? Math.max(0, cell.plan - cell.done - cell.waiting) : 0}
           scaleTo={row.dayScale}
-          label={dayCellText(cell) || undefined}
+          label={(isLimit ? limitDayText(cell) : dayCellText(cell)) || undefined}
         />
-        <div className="h-4 whitespace-nowrap text-xs tabular-nums text-stone-500">{dayCellText(cell)}</div>
+        <div
+          className={`h-4 whitespace-nowrap text-xs tabular-nums ${
+            isLimit && cell.plan > 0 && cell.done > cell.plan + 0.005 ? "text-rose-700" : "text-stone-500"
+          }`}
+        >
+          {isLimit ? limitDayText(cell) : dayCellText(cell)}
+        </div>
       </div>
     );
   };
 
-  // The week, led by where it ends up if the plan happens: done + planned, next to the week goal
-  // or limit and how far short of it (or over) that is. Then the bar, then done and planned as
-  // the parts that add up to it, then the day goals added up.
+  // The week: the day goals added up and the week goal on top, then the sum written out (done +
+  // day goals ahead = total), and how far short of the week goal (or over) that is. Each day counts once: a past
+  // day counts what was done; today and later count the bigger of the day goal and the day's
+  // calendar time (done, to confirm and Plan blocks). Then the bar.
   const weekCell = (row: Row) => {
     if (!weekTracked) {
       return <span className="text-xs text-stone-500">Not tracked</span>;
     }
     const color = row.category.color;
     const target = row.goal?.goal ?? null;
-    const isLimit = row.goal?.direction === "at_most";
-    const planned = row.waiting + row.ahead;
-    const total = row.done + planned;
-    // "0.75h short" or "1h over" a goal; "0.75h left" or "1h over" a limit; nothing when it's even
-    const gap = target === null ? 0 : target - total;
+    const isLimit = row.kind === "limit";
+    const onTrack = row.cells.reduce(
+      (sum, cell) =>
+        sum + (cell.state === "past" ? cell.done : Math.max(cell.plan, cell.done + cell.waiting + cell.ahead)),
+      0
+    );
+    const ahead = Math.max(0, onTrack - row.done);
+    // "0.25h short of 30h" or "1h over 30h"; a limit: "0.75h left of 3h" or "1h over 3h"
+    const gap = target === null ? 0 : target - onTrack;
     const gapText =
       target === null || Math.abs(gap) <= 0.005
         ? null
         : gap > 0
-          ? `${formatHours(gap)} ${isLimit ? "left" : "short"}`
-          : `${formatHours(-gap)} over`;
+          ? `${formatHours(gap)} ${isLimit ? "left of" : "short of"} ${formatHours(target)}`
+          : `${formatHours(-gap)} over ${formatHours(target)}`;
     return (
       <div>
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 tabular-nums">
-          <span>
-            <span className="text-base font-semibold text-stone-900">{formatHours(total)}</span>{" "}
-            <span className="text-xs text-stone-500">done + planned</span>
+        {(row.dayGoals > 0 || target !== null) && (
+          <p className="flex flex-wrap gap-x-3 text-xs tabular-nums text-stone-500">
+            {row.dayGoals > 0 && (
+              <span>
+                Daily {isLimit ? "limits" : "goals"} total{" "}
+                <span className="font-medium text-stone-900">{formatHours(row.dayGoals)}</span>
+              </span>
+            )}
+            {target !== null && (
+              <span>
+                week {isLimit ? "limit" : "goal"} <span className="font-medium text-stone-900">{formatHours(target)}</span>
+              </span>
+            )}
+          </p>
+        )}
+        {/* The sum, written out: done + day goals ahead = the week's total */}
+        <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-3 tabular-nums">
+          <span className="text-xs text-stone-600">
+            {ahead > 0.005 ? (
+              <>
+                {formatHours(row.done)} done + {formatHours(ahead)} day {isLimit ? "limits" : "goals"} ahead ={" "}
+                <span className="text-base font-semibold text-stone-900">{formatHours(onTrack)}</span>
+              </>
+            ) : (
+              <>
+                <span className="text-base font-semibold text-stone-900">{formatHours(row.done)}</span> done
+              </>
+            )}
           </span>
-          {target !== null && (
-            <span className="text-xs text-stone-500">
-              week {isLimit ? "limit" : "goal"} <span className="font-medium text-stone-900">{formatHours(target)}</span>
-              {gapText && <> · {gapText}</>}
-            </span>
-          )}
+          {gapText && <span className="text-xs text-stone-600">{gapText}</span>}
         </div>
         <GoalMeter
           className="mt-2"
@@ -436,27 +465,16 @@ export default function WeekTable({
           headroom
           color={color}
           done={row.done}
-          toConfirm={isLimit ? 0 : row.waiting}
-          ahead={isLimit ? 0 : row.ahead}
-          scheduled={isLimit ? 0 : row.ahead}
+          // What's ahead (day goals and calendar time still to come) is outlined after done
+          ahead={isLimit ? 0 : ahead}
+          scheduled={isLimit ? 0 : ahead}
           missed={row.missed}
           target={target}
           isLimit={isLimit}
-          label={`${formatHours(row.done)} done${planned > 0.005 ? `, ${formatHours(planned)} more on your calendar` : ""}${
+          label={`${formatHours(row.done)} done, ${formatHours(onTrack)} with the day goals ahead${
             target === null ? "" : ` of ${formatHours(target)} ${isLimit ? "limit" : "goal"}`
           }`}
         />
-        <p className="mt-2 text-xs tabular-nums text-stone-600">
-          <span className="font-medium text-stone-900">{formatHours(row.done)}</span> done
-          {planned > 0.005 && (
-            <>
-              {" "}+ <span className="font-medium text-stone-900">{formatHours(planned)}</span> planned
-            </>
-          )}
-        </p>
-        {!isLimit && row.dayGoals > 0 && (
-          <p className="mt-1 text-[11px] tabular-nums text-stone-500">Daily goals total {formatHours(row.dayGoals)}</p>
-        )}
       </div>
     );
   };
@@ -471,29 +489,26 @@ export default function WeekTable({
   const stepPlan = (row: Row, date: string, change: number) => {
     const current = goalOf(row.category.id, date);
     const next = Math.max(0, Math.round((current + change) * 4) / 4);
-    savePlan(row.category.id, date, next === 0 ? null : next);
+    savePlan(row.category.id, date, next);
   };
 
   // One phone card. A function, not a component, so its fields keep focus between renders.
   const phoneWeekCard = (row: Row) => {
-    const isLimit = row.goal?.direction === "at_most";
+    const isLimit = row.kind === "limit";
     const color = row.category.color;
     const picked = row.cells.find((cell) => cell.day.date === pickedFor(row.category.id)) ?? row.cells[0];
     const CHART = 96;
     // One scale for the week's bars: the biggest day (its plan or what was done)
     const top = Math.max(0.25, ...row.cells.map((cell) => Math.max(cell.plan, cell.counts)));
     const px = (hours: number) => `${(hours / top) * (CHART - 6)}px`;
-    let used = 0;
     const bars = row.cells.map((cell) => {
       const untracked = cell.state === "past" && !weekTracked;
       if (untracked) {
         return { cell, done: 0, over: 0, missed: 0, waiting: 0, planned: 0 };
       }
-      if (isLimit && row.goal) {
-        // A limit: the part of each day past the week's limit, striped
-        const before = used;
-        used += cell.done;
-        const over = Math.max(0, used - Math.max(row.goal.goal, before));
+      if (isLimit) {
+        // A limit: the part of each day past that day's limit, striped
+        const over = cell.plan > 0 ? Math.max(0, cell.done - cell.plan) : 0;
         return { cell, done: cell.done - over, over, missed: 0, waiting: 0, planned: 0 };
       }
       // Calendar time: done, to confirm (dashed), planned (outlined); a past day's day goal
@@ -507,13 +522,15 @@ export default function WeekTable({
         planned: cell.ahead,
       };
     });
-    const editable = !isLimit && picked.state !== "past";
+    const editable = picked.state !== "past";
     const pickedLabel = `${picked.day.weekday} ${picked.day.dayNumber}`;
     const pickedNote =
       picked.state === "past" && !weekTracked
         ? "Not tracked"
         : isLimit
-          ? `${formatHours(picked.done)} done`
+          ? [`${formatHours(picked.done)} used`, limitDayText(picked).endsWith("used") ? null : limitDayText(picked)]
+              .filter(Boolean)
+              .join(" · ")
           : [
               `${formatHours(picked.done)} done`,
               picked.waiting > 0.005 ? `${formatHours(picked.waiting)} to confirm` : null,
@@ -583,16 +600,17 @@ export default function WeekTable({
             <div>
               {/* Above the key: the day goals added up, then the week goal (the tick), in the same
                   order as on wide screens */}
-              {!isLimit && (row.goal || row.dayGoals > 0) && (
+              {(row.goal || row.dayGoals > 0) && (
                 <p className="mb-2 flex flex-wrap gap-x-4 text-xs tabular-nums text-stone-500">
                   {row.dayGoals > 0 && (
                     <span>
-                      Daily goals total <span className="font-medium text-stone-800">{formatHours(row.dayGoals)}</span>
+                      Daily {isLimit ? "limits" : "goals"} total{" "}
+                      <span className="font-medium text-stone-800">{formatHours(row.dayGoals)}</span>
                     </span>
                   )}
                   {row.goal && (
                     <span>
-                      Week goal <span className="font-medium text-stone-800">{formatHours(row.goal.goal)}</span>
+                      Week {isLimit ? "limit" : "goal"} <span className="font-medium text-stone-800">{formatHours(row.goal.goal)}</span>
                     </span>
                   )}
                 </p>
@@ -677,7 +695,7 @@ export default function WeekTable({
             {editable && row.kind === "track" && (
               <HoursInput
                 key={`${row.category.id}:${picked.day.date}:${picked.typed}`}
-                value={picked.typed || null}
+                value={picked.typed ?? null}
                 onSave={(hours) => savePlan(row.category.id, picked.day.date, hours)}
                 label={`${row.category.name} hours for ${picked.day.weekday} ${picked.day.dayNumber}`}
                 placeholder="– h"
@@ -689,19 +707,20 @@ export default function WeekTable({
             {editable && row.kind !== "track" && (
               <div className="flex shrink-0 items-center gap-1.5">
                 {/* The label sits with the number it names */}
-                <span className="mr-1 text-xs text-stone-500">Goal</span>
+                <span className="mr-1 text-xs text-stone-500">{row.kind === "limit" ? "Limit" : "Goal"}</span>
                 <button
                   type="button"
                   onClick={() => stepPlan(row, picked.day.date, -0.25)}
-                  aria-label="Day goal 15 minutes less"
+                  aria-label={`Day ${row.kind === "limit" ? "limit" : "goal"} 15 minutes less`}
                   className="flex size-9 items-center justify-center rounded-full border border-stone-200 bg-white text-lg text-stone-600"
                 >
                   −
                 </button>
                 <HoursInput
                   key={`${row.category.id}:${picked.day.date}:${picked.typed}`}
-                  value={picked.typed || null}
+                  value={picked.typed}
                   onSave={(hours) => savePlan(row.category.id, picked.day.date, hours)}
+                  allowZero
                   label={`${row.category.name} on ${pickedLabel}, in hours`}
                   placeholder="0"
                   className="w-14"
@@ -709,7 +728,7 @@ export default function WeekTable({
                 <button
                   type="button"
                   onClick={() => stepPlan(row, picked.day.date, 0.25)}
-                  aria-label="Day goal 15 minutes more"
+                  aria-label={`Day ${row.kind === "limit" ? "limit" : "goal"} 15 minutes more`}
                   className="flex size-9 items-center justify-center rounded-full border border-stone-200 bg-white text-lg text-stone-600"
                 >
                   +
