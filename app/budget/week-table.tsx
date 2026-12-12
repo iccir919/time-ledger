@@ -418,14 +418,6 @@ export default function WeekTable({
       0
     );
     const ahead = Math.max(0, onTrack - row.done);
-    // "0.25h short of 30h" or "1h over 30h"; a limit: "0.75h left of 3h" or "1h over 3h"
-    const gap = target === null ? 0 : target - onTrack;
-    const gapText =
-      target === null || Math.abs(gap) <= 0.005
-        ? null
-        : gap > 0
-          ? `${formatHours(gap)} ${isLimit ? "left of" : "short of"} ${formatHours(target)}`
-          : `${formatHours(-gap)} over ${formatHours(target)}`;
     return (
       <div>
         {(row.dayGoals > 0 || target !== null) && (
@@ -457,7 +449,6 @@ export default function WeekTable({
               </>
             )}
           </span>
-          {gapText && <span className="text-xs text-stone-600">{gapText}</span>}
         </div>
         <GoalMeter
           className="mt-2"
@@ -796,7 +787,6 @@ export default function WeekTable({
                         <span className="flex items-center gap-2">
                           {swatch(row.category)}
                           <span className="truncate">{row.category.name}</span>
-                          <span className="ml-auto">{savedMark(row.category.id)}</span>
                         </span>
                       </td>
                       <td className="px-3 py-3">
