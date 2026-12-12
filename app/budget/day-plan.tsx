@@ -108,10 +108,10 @@ export default function DayPlan({
 
   // Planned: passed Plan blocks still to confirm, and Plan blocks still ahead
   const plannedOf = (row: DayPlanRow) => row.toConfirm + row.scheduled;
-  // Number columns have fixed widths so they sit together on the right; the name takes the rest
-  const side = "hidden w-[4.5rem] whitespace-nowrap pl-2 text-right font-normal sm:table-cell";
+  // Two number columns: done + planned and the day goal or limit. The card is narrow, so done
+  // and planned aren't columns of their own; the bar under the name shows the split.
   const cell = "w-[4.5rem] whitespace-nowrap pl-2 text-right";
-  const edit = "w-[5.25rem] whitespace-nowrap pl-2 text-right";
+  const edit = "w-[4.75rem] whitespace-nowrap pl-2 text-right";
 
   // The last column: today and later, the box to type the day goal or limit in (the same box as
   // the Week grid; empty is none set, 0 is kept). Track only gets a quiet field with no border,
@@ -131,7 +131,7 @@ export default function DayPlan({
           placeholder="– h"
           unit
           quiet
-          className="ml-auto w-16"
+          className="ml-auto h-8! w-14"
         />
       );
     }
@@ -145,7 +145,7 @@ export default function DayPlan({
         placeholder="–"
         allowZero
         unit
-        className="ml-auto w-16"
+        className="ml-auto h-8! w-14"
       />
     );
   };
@@ -187,8 +187,6 @@ export default function DayPlan({
               <th className="py-1.5 text-left font-normal">
                 <span className="sr-only">Category</span>
               </th>
-              <th className={side}>Done</th>
-              <th className={side}>Planned</th>
               <th className={`${cell} w-[6.75rem] font-medium text-stone-700`}>Done + planned</th>
               <th className={`${edit} font-normal`}>{section.last}</th>
             </tr>
@@ -203,10 +201,8 @@ export default function DayPlan({
                   </span>
                   {meterOf(row)}
                 </td>
-                <td className={`${side} py-2.5 text-stone-500`}>{formatHours(row.done)}</td>
-                <td className={`${side} py-2.5 text-stone-500`}>{formatHours(plannedOf(row))}</td>
                 <td className={`${cell} py-2.5 font-semibold`}>{formatHours(row.done + plannedOf(row))}</td>
-                <td className={`${edit} py-1.5`}>
+                <td className={`${edit} py-2`}>
                   <div className="flex justify-end">{lastCell(row)}</div>
                 </td>
               </tr>
@@ -216,8 +212,6 @@ export default function DayPlan({
             <tfoot>
               <tr className="border-t-[1.5px] border-stone-200 font-semibold">
                 <td className="py-2 pr-2">Total</td>
-                <td className={`${side} py-2 font-semibold`}>{formatHours(sum((row) => row.done))}</td>
-                <td className={`${side} py-2 font-semibold`}>{formatHours(sum(plannedOf))}</td>
                 <td className={`${cell} py-2`}>{formatHours(sum((row) => row.done + plannedOf(row)))}</td>
                 <td className={`${edit} py-2`}>{formatHours(sum(planOf))}</td>
               </tr>
