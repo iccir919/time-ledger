@@ -4,7 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import AppHeader from "@/components/app-header";
 import ReconnectGoogle from "@/components/reconnect-google";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
-import { formatWeekRange, getMonthGrid, getWeekInRange } from "@/lib/week";
+import { formatWeekRange, getMonthGrid, getWeek, getWeekInRange } from "@/lib/week";
+import { loadTrackingStart } from "@/lib/tracking-start";
 import DayView from "./day-view";
 import MonthGridView from "./month-grid-view";
 import PlanTopBar, { planHref, type PlanView } from "./plan-top-bar";
@@ -40,8 +41,15 @@ const calendarIcon = (
   </svg>
 );
 
-// Weeks go back as far as last week (tracking counts from there) and forward without limit
-const WEEK_RANGE = { weeksBack: 1, weeksAhead: Infinity };
+// Weeks go back to the week tracking started (at least last week) and forward without limit.
+// Events stay saved, so every week since tracking started can be opened.
+async function weekRange(timeZone: string) {
+  const trackingStart = await loadTrackingStart(timeZone);
+  const weeksBack = trackingStart
+    ? Math.round((getWeek(timeZone).start.getTime() - getWeek(timeZone, trackingStart).start.getTime()) / (7 * 24 * 3_600_000))
+    : 0;
+  return { weeksBack: Math.max(1, weeksBack), weeksAhead: Infinity };
+}
 
 // Which view the URL asks for. Old links still work: grid opens Week, calendar opens Day.
 function pickView(view: string | undefined, range: string | undefined): PlanView {
@@ -118,8 +126,8 @@ type ViewPageProps = {
 
 // Day: the top bar for one day, then the day itself.
 // Old links passed a day as ?week=, so that's read as the day too.
-function DayPage({ userId, timeZone, requested }: ViewPageProps) {
-  const week = getWeekInRange(timeZone, requested, WEEK_RANGE);
+async function DayPage({ userId, timeZone, requested }: ViewPageProps) {
+  const week = getWeekInRange(timeZone, requested, await weekRange(timeZone));
   // The day asked for; otherwise today if it's in this week, otherwise the week's Monday
   const has = (date: string | undefined) => week.days.some((day) => day.date === date);
   const date = has(requested) ? requested! : has(week.today) ? week.today : week.days[0].date;
@@ -158,8 +166,8 @@ function DayPage({ userId, timeZone, requested }: ViewPageProps) {
 }
 
 // Week: the top bar for one week, then its goals and typed hours, or the week as a calendar
-function WeekPage({ userId, timeZone, requested, asCalendar }: ViewPageProps & { asCalendar: boolean }) {
-  const week = getWeekInRange(timeZone, requested, WEEK_RANGE);
+async function WeekPage({ userId, timeZone, requested, asCalendar }: ViewPageProps & { asCalendar: boolean }) {
+  const week = getWeekInRange(timeZone, requested, await weekRange(timeZone));
   // Arrows, Today and Day / Month keep Plan or Calendar as it is
   const weekHref = (date?: string) => `${planHref("week", date)}${asCalendar ? "&show=calendar" : ""}`;
 
@@ -208,8 +216,8 @@ function WeekPage({ userId, timeZone, requested, asCalendar }: ViewPageProps & {
 }
 
 // Month: the top bar for one month, then each of its weeks
-function MonthPage({ timeZone, requested }: Omit<ViewPageProps, "userId">) {
-  const month = getMonthGrid(timeZone, requested);
+async function MonthPage({ timeZone, requested }: Omit<ViewPageProps, "userId">) {
+  const month = getMonthGrid(timeZone, requested, await loadTrackingStart(timeZone));
   const firstDay = `${month.monthKey}-01`;
 
   return (

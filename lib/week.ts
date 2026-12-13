@@ -96,11 +96,14 @@ export type MonthGrid = ReturnType<typeof getMonthGrid>;
 
 // A month as a calendar shows it: whole weeks, Monday to Sunday, from the week the 1st
 // falls in to the week the last day falls in (so 5 or 6 rows). Pass "2026-11" for November;
-// leave it out for this month. Like the Plan page's weeks, it goes back no further than
-// the month of last week, and forward without limit.
-export function getMonthGrid(timeZone: string, month?: string) {
+// leave it out for this month. Like the Plan page's weeks, it goes back to the month tracking
+// started (pass its Monday as `since`, e.g. "2026-11-16"), at least the month of last week,
+// and forward without limit.
+export function getMonthGrid(timeZone: string, month?: string, since?: string | null) {
   const now = TZDate.tz(timeZone);
-  const earliest = subWeeks(startOfWeek(now, { weekStartsOn: 1 }), 1);
+  const lastWeek = subWeeks(startOfWeek(now, { weekStartsOn: 1 }), 1);
+  const sinceDate = since ? new TZDate(`${since}T00:00:00`, timeZone) : null;
+  const earliest = sinceDate && sinceDate < lastWeek ? sinceDate : lastWeek;
   const earliestIndex = earliest.getFullYear() * 12 + earliest.getMonth();
 
   let index = now.getFullYear() * 12 + now.getMonth();
