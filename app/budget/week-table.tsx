@@ -5,7 +5,6 @@ import { Fragment, useState } from "react";
 import { directionOf, directionOfKind, kindOf, type GoalDirection } from "@/lib/goals";
 import { cardFold, sectionFold } from "@/lib/folds";
 import GoalMeter, { calendarStyle, missedStyle, stripeOf } from "@/components/goal-meter";
-import HourLines, { linesFor } from "@/components/hour-lines";
 import { formatHours } from "@/lib/hours";
 import { saveDayPlan, saveGoal } from "./actions";
 import HoursInput from "@/components/hours-input";
@@ -383,6 +382,18 @@ export default function WeekTable({
     );
   };
 
+  // The week's total: done so far plus what's ahead. Each day counts once: a past day counts
+  // what was done; today and later count the bigger of the day goal and the day's calendar time
+  // (done, to confirm and Plan blocks). Shared by the wide Week column and the phone card.
+  const weekTotals = (row: Row) => {
+    const onTrack = row.cells.reduce(
+      (sum, cell) =>
+        sum + (cell.state === "past" ? cell.done : Math.max(cell.plan, cell.done + cell.waiting + cell.ahead)),
+      0
+    );
+    return { onTrack, ahead: Math.max(0, onTrack - row.done) };
+  };
+
   // The week: one total (done + what's ahead) against the week goal, the bar, then the two parts. Each day counts once: a past
   // day counts what was done; today and later count the bigger of the day goal and the day's
   // calendar time (done, to confirm and Plan blocks). Then the bar.
@@ -393,12 +404,7 @@ export default function WeekTable({
     const color = row.category.color;
     const target = row.goal?.goal ?? null;
     const isLimit = row.kind === "limit";
-    const onTrack = row.cells.reduce(
-      (sum, cell) =>
-        sum + (cell.state === "past" ? cell.done : Math.max(cell.plan, cell.done + cell.waiting + cell.ahead)),
-      0
-    );
-    const ahead = Math.max(0, onTrack - row.done);
+    const { onTrack, ahead } = weekTotals(row);
     return (
       <div>
         {/* One answer: done + what's ahead, against the week goal (or limit) */}
@@ -482,9 +488,12 @@ export default function WeekTable({
         over: 0,
         missed: cell.state === "past" ? Math.max(0, cell.plan - cell.done - cell.waiting) : 0,
         waiting: cell.waiting,
-        planned: cell.ahead,
+        // Today and later: Plan blocks, or the rest of the day goal if that's bigger (outlined)
+        planned:
+          cell.state === "past" ? cell.ahead : Math.max(cell.ahead, cell.plan - cell.done - cell.waiting),
       };
     });
+    const { onTrack, ahead } = weekTotals(row);
     const editable = picked.state !== "past";
     const pickedLabel = `${picked.day.weekday} ${picked.day.dayNumber}`;
     const pickedNote =
@@ -502,19 +511,32 @@ export default function WeekTable({
               .filter(Boolean)
               .join(" · ");
 
-    // The folded line: done against the goal or limit, and the week as one thin bar
+    // The folded line: the week's total (done + what's ahead) against the goal or limit, and the
+    // week as one thin bar
     const weekOverBy = isLimit && row.goal ? Math.max(0, row.done - row.goal.goal) : 0;
     const numbers = row.goal ? (
       <>
-        <span className="font-semibold text-stone-900">{formatHours(row.done)}</span> /{" "}
+        <span className="font-semibold text-stone-900">{formatHours(onTrack)}</span> /{" "}
         {formatHours(row.goal.goal)} {isLimit ? "limit" : "goal"}
         {isLimit && weekOverBy > 0.005 && <> · {formatHours(weekOverBy)} over</>}
         {!isLimit && row.done >= row.goal.goal - 0.005 && <span className="text-accent"> ✓</span>}
       </>
     ) : (
       <>
-        <span className="font-semibold text-stone-900">{formatHours(row.done)}</span> done
+        <span className="font-semibold text-stone-900">{formatHours(onTrack)}</span> {ahead > 0.005 ? "total" : "done"}
       </>
+    );
+    const weekBar = (height: number) => (
+      <GoalMeter
+        color={color}
+        done={row.done}
+        ahead={isLimit ? 0 : ahead}
+        scheduled={isLimit ? 0 : ahead}
+        missed={row.missed}
+        target={row.goal?.goal ?? null}
+        isLimit={isLimit}
+        height={height}
+      />
     );
 
     return (
@@ -531,17 +553,7 @@ export default function WeekTable({
         numbers={numbers}
         bar={
           row.goal && weekTracked ? (
-            <GoalMeter
-              color={color}
-              done={row.done}
-              toConfirm={isLimit ? 0 : row.waiting}
-              ahead={isLimit ? 0 : row.ahead}
-              scheduled={isLimit ? 0 : row.ahead}
-              missed={row.missed}
-              target={row.goal.goal}
-              isLimit={isLimit}
-              height={6}
-            />
+            weekBar(6)
           ) : undefined
         }
       >
@@ -558,40 +570,33 @@ export default function WeekTable({
             </div>
           )}
 
-          {/* The key, above the chart: what its parts add up to for the week */}
+          {/* The week's total, above the chart */}
           {weekTracked ? (
             <div>
-              {/* Above the key: the day goals added up, then the week goal (the tick), in the same
-                  order as on wide screens */}
-              {(row.goal || row.dayGoals > 0) && (
-                <p className="mb-2 flex flex-wrap gap-x-4 text-xs tabular-nums text-stone-500">
-                  {row.dayGoals > 0 && (
-                    <span>
-                      Daily {isLimit ? "limits" : "goals"} total{" "}
-                      <span className="font-medium text-stone-800">{formatHours(row.dayGoals)}</span>
-                    </span>
+              {/* The same three lines as the wide Week column: the total against the week goal,
+                  the bar, then done + what's ahead */}
+              <p className="tabular-nums">
+                <span className="text-lg font-semibold text-stone-900">{formatHours(onTrack)}</span>{" "}
+                <span className="text-xs text-stone-500">
+                  {row.goal ? (
+                    <>
+                      of <span className="font-medium text-stone-900">{formatHours(row.goal.goal)}</span> week{" "}
+                      {isLimit ? "limit" : "goal"}
+                    </>
+                  ) : ahead > 0.005 ? (
+                    "total"
+                  ) : (
+                    "done"
                   )}
-                  {row.goal && (
-                    <span>
-                      Week {isLimit ? "limit" : "goal"} <span className="font-medium text-stone-800">{formatHours(row.goal.goal)}</span>
-                    </span>
-                  )}
+                </span>
+              </p>
+              <div className="mt-2">{weekBar(10)}</div>
+              {ahead > 0.005 && (
+                <p className="mt-2 text-xs tabular-nums text-stone-500">
+                  <span className="font-medium text-stone-900">{formatHours(row.done)}</span> done +{" "}
+                  <span className="font-medium text-stone-900">{formatHours(ahead)}</span> ahead
                 </p>
               )}
-              <HourLines
-                columns={2}
-                color={color}
-                lines={linesFor({
-                  done: row.done,
-                  toConfirm: row.waiting,
-                  planned: row.ahead,
-                  missed: row.missed,
-                  target: row.goal?.goal ?? null,
-                  isLimit,
-                  // The week goal is shown above, with the daily goals total
-                  showGoal: false,
-                })}
-              />
             </div>
           ) : (
             <p className="text-xs text-stone-500">Not tracked</p>
