@@ -3,7 +3,8 @@ import Link from "next/link";
 import { buttonClasses } from "@/components/button";
 import { directionOf, type GoalDirection } from "@/lib/goals";
 import { FOLD_COOKIE, parseFolds } from "@/lib/folds";
-import { formatHours, hoursWithin } from "@/lib/hours";
+import { formatHours } from "@/lib/hours";
+import { mergeSameCategory } from "@/lib/clock-time";
 import { doneSoFar } from "@/lib/plan-math";
 import { createClient } from "@/lib/supabase/server";
 import { getWeek, type Week } from "@/lib/week";
@@ -89,17 +90,24 @@ export default async function WeekView({ userId, timeZone, week }: WeekViewProps
   }
 
   // Done hours per category per day, only what's happened so far. An event crossing
-  // midnight is split between days.
+  // midnight is split between days, and overlapping time in the same category counts once.
   const actual: Record<string, number> = {};
   let uncategorizedHours = 0;
-  for (const event of doneSoFar(eventsResult.data ?? [])) {
+  const doneSpans = mergeSameCategory(
+    doneSoFar(eventsResult.data ?? []).map((event) => ({
+      categoryId: event.category_id,
+      startMs: Date.parse(event.start_at),
+      endMs: Date.parse(event.end_at),
+    }))
+  );
+  for (const span of doneSpans) {
     for (const day of week.days) {
-      const hours = hoursWithin(event.start_at, event.end_at, day.start, day.end);
+      const hours = Math.max(0, Math.min(span.endMs, day.end.getTime()) - Math.max(span.startMs, day.start.getTime())) / 3_600_000;
       if (hours === 0) {
         continue;
       }
-      if (event.category_id) {
-        const key = `${event.category_id}:${day.date}`;
+      if (span.categoryId) {
+        const key = `${span.categoryId}:${day.date}`;
         actual[key] = (actual[key] ?? 0) + hours;
       } else {
         uncategorizedHours += hours;

@@ -2,7 +2,7 @@ import "server-only";
 import { TZDate } from "@date-fns/tz";
 import { addDays, format, startOfYear, subDays } from "date-fns";
 import { createClient } from "@/lib/supabase/server";
-import { clockHours, overlapHours } from "@/lib/clock-time";
+import { clockHours, mergeSameCategory, overlapHours } from "@/lib/clock-time";
 import { hoursWithin } from "@/lib/hours";
 import { getWeek } from "@/lib/week";
 
@@ -222,31 +222,44 @@ export async function loadTrends(timeZone: string, requestedRange?: string): Pro
   const hourMinutesById = new Map<string, number[]>();
   const titleHoursById = new Map<string, Map<string, number>>();
 
-  for (const event of events) {
-    const id = event.category_id ?? "uncategorized";
+  // Hours per day and minutes per hour of the day come from the events with overlapping time in
+  // the same category merged, so it counts once. Hours per title come from each event as it is.
+  const spans = mergeSameCategory(
+    events.map((event) => ({
+      categoryId: event.category_id,
+      startMs: Date.parse(event.start_at),
+      endMs: Math.min(Date.parse(event.end_at), now),
+    }))
+  );
+  for (const span of spans) {
+    const id = span.categoryId ?? "uncategorized";
     const dayHours = dayHoursById.get(id) ?? days.map(() => 0);
     const hourMinutes = hourMinutesById.get(id) ?? Array.from({ length: 24 }, () => 0);
-    const startMs = Date.parse(event.start_at);
-    const endMs = Math.min(Date.parse(event.end_at), now);
-    let eventTotal = 0;
-
+    const startAt = new Date(span.startMs).toISOString();
+    const endAt = new Date(span.endMs).toISOString();
     days.forEach((day, index) => {
-      if (day.end.getTime() <= startMs || day.start.getTime() >= endMs) {
+      if (day.end.getTime() <= span.startMs || day.start.getTime() >= span.endMs) {
         return;
       }
-      const hours = hoursWithin(event.start_at, new Date(endMs).toISOString(), day.start, day.end);
-      dayHours[index] += hours;
-      eventTotal += hours;
+      dayHours[index] += hoursWithin(startAt, endAt, day.start, day.end);
       // Split the day into hours (a day with a clock change is off by an hour; that's fine here)
       for (let hour = 0; hour < 24; hour++) {
         const hourStart = new Date(day.start.getTime() + hour * HOUR);
         const hourEnd = new Date(hourStart.getTime() + HOUR);
-        hourMinutes[hour] += hoursWithin(event.start_at, new Date(endMs).toISOString(), hourStart, hourEnd) * 60;
+        hourMinutes[hour] += hoursWithin(startAt, endAt, hourStart, hourEnd) * 60;
       }
     });
-
     dayHoursById.set(id, dayHours);
     hourMinutesById.set(id, hourMinutes);
+  }
+
+  for (const event of events) {
+    const id = event.category_id ?? "uncategorized";
+    const endAt = new Date(Math.min(Date.parse(event.end_at), now)).toISOString();
+    const eventTotal = days.reduce((sum, day) => sum + hoursWithin(event.start_at, endAt, day.start, day.end), 0);
+    if (eventTotal === 0) {
+      continue;
+    }
     const titleHours = titleHoursById.get(id) ?? new Map<string, number>();
     const title = event.title?.trim() || "(No title)";
     titleHours.set(title, (titleHours.get(title) ?? 0) + eventTotal);

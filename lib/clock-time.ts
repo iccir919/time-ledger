@@ -62,3 +62,41 @@ export function overlapNote(overlapped: number, formatHours: (hours: number) => 
 
 // What the note means, for its tooltip or tap
 export const OVERLAP_EXPLAINED = "Events at the same time count once here. Each category still gets its full time.";
+
+// A span of time in one category (or none)
+export type CategorySpan = { categoryId: string | null; startMs: number; endMs: number };
+
+// Events in the same category that overlap, merged into one span, so an hour when two events of
+// one category ran at once counts once for that category (two Work events from 2 to 3 PM are
+// 1h of Work, not 2h). Different categories are never merged: each keeps full credit for its
+// own time. Events without a category are left as they are.
+export function mergeSameCategory(spans: CategorySpan[]): CategorySpan[] {
+  const merged: CategorySpan[] = [];
+  const byCategory = new Map<string, CategorySpan[]>();
+  for (const span of spans) {
+    if (span.endMs <= span.startMs) {
+      continue;
+    }
+    if (!span.categoryId) {
+      merged.push(span);
+      continue;
+    }
+    const list = byCategory.get(span.categoryId) ?? [];
+    list.push(span);
+    byCategory.set(span.categoryId, list);
+  }
+  for (const list of byCategory.values()) {
+    list.sort((a, b) => a.startMs - b.startMs);
+    let current = { ...list[0] };
+    for (const span of list.slice(1)) {
+      if (span.startMs < current.endMs) {
+        current.endMs = Math.max(current.endMs, span.endMs);
+      } else {
+        merged.push(current);
+        current = { ...span };
+      }
+    }
+    merged.push(current);
+  }
+  return merged;
+}

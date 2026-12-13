@@ -1,4 +1,4 @@
-import { hoursWithin } from "@/lib/hours";
+import { mergeSameCategory } from "@/lib/clock-time";
 
 // How the app counts plans, shared by the Plan page, the dashboard and Trends so they
 // always agree. Every map is keyed by "<categoryId>:<date>".
@@ -18,22 +18,26 @@ type Day = { date: string; start: Date; end: Date };
 
 const keyOf = (categoryId: string, date: string) => `${categoryId}:${date}`;
 
-// Hours per category per day from timed things (events, or plan blocks), split at midnight
+// Hours per category per day from timed things (events, or plan blocks), split at midnight.
+// Overlapping time in the same category counts once.
 export function hoursByDay(
   items: { categoryId: string | null; startAt: string; endAt: string }[],
   days: Day[]
 ) {
   const total: Record<string, number> = {};
-  for (const item of items) {
-    if (!item.categoryId) {
+  const spans = mergeSameCategory(
+    items.map((item) => ({ categoryId: item.categoryId, startMs: Date.parse(item.startAt), endMs: Date.parse(item.endAt) }))
+  );
+  for (const span of spans) {
+    if (!span.categoryId) {
       continue;
     }
     for (const day of days) {
-      const hours = hoursWithin(item.startAt, item.endAt, day.start, day.end);
+      const hours = Math.max(0, Math.min(span.endMs, day.end.getTime()) - Math.max(span.startMs, day.start.getTime())) / 3_600_000;
       if (hours === 0) {
         continue;
       }
-      const key = keyOf(item.categoryId, day.date);
+      const key = keyOf(span.categoryId, day.date);
       total[key] = (total[key] ?? 0) + hours;
     }
   }

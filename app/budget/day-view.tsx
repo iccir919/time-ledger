@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { mergeSameCategory } from "@/lib/clock-time";
 import { loadCalendarData } from "@/lib/calendar-data";
 import { directionOf, directionOfKind, kindOf, type GoalDirection } from "@/lib/goals";
 import { PLAN_CALENDAR_NAME } from "@/lib/plan-calendar";
@@ -69,14 +70,7 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
       }
       continue;
     }
-    if (block.kind === "tracked") {
-      const doneEnd = doneUntil(block.startMs, block.endMs, now);
-      const hours = hoursInside(block.startMs, doneEnd, day.startMs, day.endMs);
-      done[block.categoryId] = (done[block.categoryId] ?? 0) + hours;
-      // The part still ahead (later today, or the rest of an event under way) is on the calendar too
-      scheduled[block.categoryId] =
-        (scheduled[block.categoryId] ?? 0) + hoursInside(doneEnd, block.endMs, day.startMs, day.endMs);
-    } else if (block.kind === "plan") {
+    if (block.kind === "plan") {
       const hours = hoursInside(block.startMs, block.endMs, day.startMs, day.endMs);
       // Still ahead: a block not started yet, or one under way (all of it until it ends: it
       // isn't done until it's confirmed)
@@ -89,6 +83,23 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
         waiting[block.categoryId] = (waiting[block.categoryId] ?? 0) + spanHours(pending.open, day.startMs, day.endMs);
       }
     }
+  }
+
+  // Tracked events, with overlapping time in the same category merged so it counts once
+  const trackedSpans = mergeSameCategory(
+    data.blocks
+      .filter((block) => block.kind === "tracked" && block.categoryId)
+      .map((block) => ({ categoryId: block.categoryId ?? null, startMs: block.startMs, endMs: block.endMs }))
+  );
+  for (const span of trackedSpans) {
+    if (!span.categoryId) {
+      continue;
+    }
+    const doneEnd = doneUntil(span.startMs, span.endMs, now);
+    done[span.categoryId] = (done[span.categoryId] ?? 0) + hoursInside(span.startMs, doneEnd, day.startMs, day.endMs);
+    // The part still ahead (later today, or the rest of an event under way) is on the calendar too
+    scheduled[span.categoryId] =
+      (scheduled[span.categoryId] ?? 0) + hoursInside(doneEnd, span.endMs, day.startMs, day.endMs);
   }
 
   // What each category is for (its section), and which way its goals point: the week's goal
@@ -107,11 +118,11 @@ export default async function DayView({ userId, timeZone, week, date }: DayViewP
   // For limits: the week's done time up to the end of this day, to show how far over it is
   const weekStartMs = week.start.getTime();
   const usedThroughDay: Record<string, number> = {};
-  for (const block of data.blocks) {
-    if (block.kind === "tracked" && block.categoryId && directions[block.categoryId] === "at_most") {
-      usedThroughDay[block.categoryId] =
-        (usedThroughDay[block.categoryId] ?? 0) +
-        hoursInside(block.startMs, doneUntil(block.startMs, block.endMs, now), weekStartMs, day.endMs);
+  for (const span of trackedSpans) {
+    if (span.categoryId && directions[span.categoryId] === "at_most") {
+      usedThroughDay[span.categoryId] =
+        (usedThroughDay[span.categoryId] ?? 0) +
+        hoursInside(span.startMs, doneUntil(span.startMs, span.endMs, now), weekStartMs, day.endMs);
     }
   }
 
