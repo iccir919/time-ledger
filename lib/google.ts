@@ -168,7 +168,7 @@ async function googleRequest<T>(
 export async function listGoogleCalendars(accessToken: string) {
   const data = await googleRequest<{ items: GoogleCalendar[] }>(
     accessToken,
-    "https://www.googleapis.com/calendar/v3/users/me/calendarList"
+    "https://www.googleapis.com/calendar/v3/users/me/calendarList?showHidden=true"
   );
   return data.items;
 }
