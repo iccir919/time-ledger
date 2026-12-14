@@ -36,6 +36,9 @@ type PatternsCardProps = {
   // On Trends: the categories breakdown under the chart, each linking to its page with this
   // range ("range=1m"). Left out on a category's own page.
   breakdownQuery?: string;
+  // On Trends: what's still planned on each day of this week, per category (day goals and Plan
+  // blocks), for the "Done + planned" switch
+  planned?: { dates: string[]; byCategory: Record<string, number[]> };
 };
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
@@ -48,6 +51,10 @@ type Bar = {
   // For the hover text: "Nov 23", "Today (so far)"
   title: string;
   values: number[];
+  // Still planned, per category, drawn outlined on top (with "Done + planned" on)
+  planned?: number[];
+  // A day after today: only planned time
+  future?: boolean;
   // The real total, when it's less than the categories added up (overlaps counted once)
   clock?: number;
   overlap?: number;
@@ -61,13 +68,20 @@ type Bar = {
 // bar shows its total and each category. Every view is stacked bars by category color,
 // with an axis. Tapping a category in the legend hides it (tap again to bring it back), so any
 // few can be compared; each category's own page is for looking at one alone.
-export default function PatternsCard({ periodLabel, days, weeks, categories, breakdownQuery }: PatternsCardProps) {
+export default function PatternsCard({ periodLabel, days, weeks, categories, breakdownQuery, planned }: PatternsCardProps) {
   const groups = GROUPS.filter((group) => days.length >= group.minDays);
   const [picked, setGroup] = useState<GroupBy>("day");
   // A choice the range is too short for falls back to Day
   const group = groups.some((option) => option.key === picked) ? picked : "day";
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const shown = categories.filter((category) => !hidden.has(category.id));
+  // "Done + planned": only offered when the range runs to today and something is planned
+  const hasPlanned =
+    !!planned &&
+    days.at(-1)?.isToday === true &&
+    Object.values(planned.byCategory).some((hours) => hours.some((value) => value > 0.005));
+  const [withPlanned, setWithPlanned] = useState(true);
+  const plan = hasPlanned && withPlanned ? planned! : null;
   // Hide or bring back one category; the last one shown stays, so the chart is never empty
   const toggle = (id: string) => {
     const next = new Set(hidden);
@@ -88,9 +102,35 @@ export default function PatternsCard({ periodLabel, days, weeks, categories, bre
   };
 
   return (
-    <section className="mt-6 rounded-xl border border-stone-200 bg-white p-5">
-      <h2 className="font-semibold">{titles[group]}</h2>
-      <p className="mt-0.5 text-sm text-stone-500">{periodLabel}</p>
+    <section className="mt-4 rounded-xl border border-stone-200 bg-white p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="font-semibold">{titles[group]}</h2>
+          <p className="mt-0.5 text-sm text-stone-500">{periodLabel}</p>
+        </div>
+        {/* Done, or done plus what's still planned this week (outlined) */}
+        {hasPlanned && (
+          <div className="flex gap-0.5 rounded-full bg-stone-100 p-1 text-xs" role="radiogroup" aria-label="Show">
+            {[
+              { value: false, label: "Done" },
+              { value: true, label: "Done + planned" },
+            ].map((option) => (
+              <button
+                key={option.label}
+                type="button"
+                role="radio"
+                aria-checked={withPlanned === option.value}
+                onClick={() => setWithPlanned(option.value)}
+                className={`whitespace-nowrap rounded-full px-3 py-1 transition-colors ${
+                  withPlanned === option.value ? "bg-white font-medium text-stone-900 shadow-sm" : "text-stone-600 hover:text-stone-900"
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {categories.length > 1 && breakdownQuery === undefined && (
         <div className="mt-4 flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-stone-600">
@@ -129,9 +169,9 @@ export default function PatternsCard({ periodLabel, days, weeks, categories, bre
       )}
 
       <div className="mt-4">
-        {group === "day" && <DaysView days={days} shown={shown} />}
-        {group === "week" && <WeeksView weeks={weeks} shown={shown} />}
-        {group === "month" && <MonthsView days={days} shown={shown} />}
+        {group === "day" && <DaysView days={days} shown={shown} plan={plan} />}
+        {group === "week" && <WeeksView weeks={weeks} shown={shown} plan={plan} />}
+        {group === "month" && <MonthsView days={days} shown={shown} plan={plan} />}
         {group === "weekday" && <WeekdaysView shown={shown} />}
         {group === "hour" && <HoursView shown={shown} />}
       </div>
@@ -164,6 +204,7 @@ export default function PatternsCard({ periodLabel, days, weeks, categories, bre
           hidden={hidden}
           toggle={toggle}
           query={breakdownQuery}
+          plan={plan}
         />
       )}
     </section>
@@ -191,7 +232,7 @@ function StackedBars({
   waiting?: string;
 }) {
   const show = (value: number) => (unit === "hours" ? formatHours(value) : `${Math.round(value)} min`);
-  const heights = bars.map((bar) => sum(bar.values));
+  const heights = bars.map((bar) => sum(bar.values) + sum(bar.planned ?? []));
   const { top, step } = niceScale(Math.max(...heights, average ?? 0));
   const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, index) => index * step);
   const gap = bars.length > 60 ? "gap-px" : bars.length > 24 ? "gap-0.5" : bars.length > 10 ? "gap-1.5" : "gap-4";
@@ -247,6 +288,7 @@ function StackedBars({
                       active !== null && active !== index ? "opacity-50" : ""
                     }`}
                   >
+                    {/* Done, solid, then anything still planned on top, outlined */}
                     <div className="flex flex-col-reverse gap-px" style={{ height: `${(heights[index] / top) * 100}%` }}>
                       {bar.values.map((value, categoryIndex) =>
                         value > 0 ? (
@@ -254,6 +296,19 @@ function StackedBars({
                             key={categories[categoryIndex].id}
                             className="last:rounded-t-[3px]"
                             style={{ flexGrow: value, backgroundColor: categories[categoryIndex].color }}
+                          />
+                        ) : null
+                      )}
+                      {(bar.planned ?? []).map((value, categoryIndex) =>
+                        value > 0.005 ? (
+                          <span
+                            key={`planned-${categories[categoryIndex].id}`}
+                            className="box-border rounded-[2px] last:rounded-t-[3px]"
+                            style={{
+                              flexGrow: value,
+                              backgroundColor: `${categories[categoryIndex].color}26`,
+                              boxShadow: `inset 0 0 0 1.5px ${categories[categoryIndex].color}`,
+                            }}
                           />
                         ) : null
                       )}
@@ -271,7 +326,7 @@ function StackedBars({
             {active !== null && bars[active] && (
               <Tooltip
                 bar={bars[active]}
-                total={bars[active].clock ?? heights[active]}
+                total={bars[active].clock ?? sum(bars[active].values)}
                 categories={categories}
                 show={show}
                 // Left half: the box opens to the right of the bar; right half: to the left
@@ -310,8 +365,16 @@ function realTotal(values: number[], clockHours: number) {
 
 // The categories shown: all of them, minus any hidden in the legend
 type ViewProps = { shown: TrendCategory[] };
+type Plan = { dates: string[]; byCategory: Record<string, number[]> } | null;
 
-function DaysView({ days, shown }: ViewProps & { days: TrendDay[] }) {
+// What's still planned on a date, per shown category (zeros when nothing, or the switch is off)
+const plannedOn = (plan: Plan, shown: TrendCategory[], date: string) => {
+  const index = plan ? plan.dates.indexOf(date) : -1;
+  return shown.map((category) => (index >= 0 ? (plan!.byCategory[category.id]?.[index] ?? 0) : 0));
+};
+const dayLabel = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+function DaysView({ days, shown, plan }: ViewProps & { days: TrendDay[]; plan: Plan }) {
   const bars: Bar[] = days.map((day, index) => {
     const values = shown.map((category) => category.dayHours[index]);
     return {
@@ -319,13 +382,27 @@ function DaysView({ days, shown }: ViewProps & { days: TrendDay[] }) {
       label: day.isToday ? "Today" : day.label,
       title: day.isToday ? "Today (so far)" : day.label,
       values,
+      planned: day.isToday ? plannedOn(plan, shown, day.date) : undefined,
       clock: realTotal(values, day.clockHours),
       overlap: day.overlapHours,
       current: day.isToday,
     };
   });
-  // Average over finished days (today isn't over yet)
-  const finished = bars.filter((bar) => !bar.current).map((bar) => bar.clock ?? sum(bar.values));
+  // With "Done + planned": the rest of this week after today, planned time only
+  const today = days.at(-1)?.date ?? "";
+  for (const date of plan?.dates.filter((date) => date > today) ?? []) {
+    const label = dayLabel.format(new Date(`${date}T12:00:00Z`));
+    bars.push({
+      key: date,
+      label,
+      title: `${label} (planned)`,
+      values: shown.map(() => 0),
+      planned: plannedOn(plan, shown, date),
+      future: true,
+    });
+  }
+  // Average over finished days (not today, and not days ahead)
+  const finished = bars.filter((bar) => !bar.current && !bar.future).map((bar) => bar.clock ?? sum(bar.values));
   const average = finished.length >= MIN_DAYS_FOR_AVERAGE ? sum(finished) / finished.length : null;
 
   return (
@@ -340,10 +417,16 @@ function DaysView({ days, shown }: ViewProps & { days: TrendDay[] }) {
   );
 }
 
-function WeeksView({ weeks, shown }: ViewProps & { weeks: TrendWeek[] }) {
+function WeeksView({ weeks, shown, plan }: ViewProps & { weeks: TrendWeek[]; plan: Plan }) {
   const bars: Bar[] = weeks.map((week, index) => {
     const values = shown.map((category) => category.weekHours[index]);
+    // This week, with "Done + planned": everything still planned this week
+    const planned =
+      week.isCurrent && plan
+        ? shown.map((category) => sum(plan.byCategory[category.id] ?? []))
+        : undefined;
     return {
+      planned,
       key: week.weekStart,
       label: week.label,
       title: week.isCurrent ? "This week (so far)" : week.dayCount < 7 ? `${week.label} (${week.dayCount} days)` : week.label,
@@ -375,7 +458,7 @@ function WeeksView({ weeks, shown }: ViewProps & { weeks: TrendWeek[] }) {
 const monthName = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
 const monthYear = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
 
-function MonthsView({ days, shown }: ViewProps & { days: TrendDay[] }) {
+function MonthsView({ days, shown, plan }: ViewProps & { days: TrendDay[]; plan: Plan }) {
   const months = new Map<string, { values: number[]; clock: number; overlap: number; current: boolean; dayCount: number }>();
   days.forEach((day, index) => {
     const key = day.date.slice(0, 7);
@@ -411,6 +494,13 @@ function MonthsView({ days, shown }: ViewProps & { days: TrendDay[] }) {
       label: month.current ? "This month" : nameOf(key),
       title: month.current ? `${nameOf(key)} (so far)` : partial ? `${nameOf(key)} (${month.dayCount} days)` : nameOf(key),
       values: month.values,
+      // This month, with "Done + planned": what's still planned this week in this month
+      planned:
+        month.current && plan
+          ? shown.map((category) =>
+              sum((plan.byCategory[category.id] ?? []).filter((_, dayIndex) => plan.dates[dayIndex].startsWith(key)))
+            )
+          : undefined,
       clock: month.clock < sum(month.values) - 1 / 60 ? month.clock : undefined,
       overlap: month.overlap,
       current: month.current,
@@ -460,86 +550,94 @@ function HoursView({ shown }: { shown: TrendCategory[] }) {
   return <StackedBars bars={bars} categories={shown} unit="minutes" labels={new Set([0, 6, 12, 18])} />;
 }
 
-// Under the chart on Trends: each category's hours, share and hours a day for the range,
-// biggest first. Tapping a row hides it from the chart (tap again to bring it back), like the
-// original time tracker's events list; the name opens the category's own page.
+// Under the chart on Trends: each category's hours and share for the range, biggest first, as
+// plain rows with a thin bar. With "Done + planned", the bar adds what's still planned this week
+// (outlined) and the hours say "+ 24h planned". Tapping a row hides it from the chart (tap again
+// to bring it back); the name opens the category's own page.
 function Breakdown({
   categories,
   dayCount,
   hidden,
   toggle,
   query,
+  plan,
 }: {
   categories: TrendCategory[];
   dayCount: number;
   hidden: Set<string>;
   toggle: (id: string) => void;
   query: string;
+  plan: Plan;
 }) {
+  const plannedOf = (category: TrendCategory) => sum(plan?.byCategory[category.id] ?? []);
   const sorted = [...categories].sort((a, b) => b.total - a.total);
   const total = sum(categories.map((category) => category.total));
-  const top = sorted[0]?.total ?? 0;
+  const top = Math.max(0, ...sorted.map((category) => category.total + plannedOf(category)));
   return (
-    <div className="mt-6 border-t border-stone-100 pt-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h3 className="font-semibold">Categories</h3>
-        <p className="text-sm tabular-nums text-stone-500">
+    <div className="mt-5 border-t border-stone-100 pt-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm tabular-nums text-stone-500">
+        <span className="text-xs">Tap a category to hide it from the chart</span>
+        <span>
           <span className="font-medium text-stone-900">{formatHours(total)}</span> total ·{" "}
           <span className="font-medium text-stone-900">{formatHours(total / dayCount)}</span> a day
-        </p>
+        </span>
       </div>
-      <p className="mt-0.5 text-xs text-stone-500">Tap a row to hide it from the chart</p>
-      <ul className="mt-3 space-y-2">
+      <ul className="mt-2">
         {sorted.map((category) => {
           const isHidden = hidden.has(category.id);
+          const planned = plannedOf(category);
           return (
-            <li key={category.id}>
-              <div
-                role="button"
-                tabIndex={0}
-                aria-pressed={!isHidden}
-                onClick={() => toggle(category.id)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    toggle(category.id);
-                  }
-                }}
-                className={`cursor-pointer rounded-lg bg-stone-50 px-3 py-2.5 transition-opacity hover:bg-stone-100 ${
-                  isHidden ? "opacity-45" : ""
-                }`}
-              >
-                <div className="flex items-baseline justify-between gap-3 text-sm">
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: category.color }} />
-                    {category.id === "uncategorized" ? (
-                      <span className={`truncate font-medium ${isHidden ? "line-through" : ""}`}>{category.name}</span>
-                    ) : (
-                      <Link
-                        href={`/trends/${category.id}?${query}`}
-                        onClick={(event) => event.stopPropagation()}
-                        className={`truncate font-medium hover:underline ${isHidden ? "line-through" : ""}`}
-                      >
-                        {category.name}
-                      </Link>
-                    )}
-                  </span>
-                  <span className="shrink-0 tabular-nums">
-                    <span className="font-semibold">{formatHours(category.total)}</span>
-                    <span className="text-stone-500">
-                      {" "}
-                      · {Math.round(category.share * 100)}%
-                      <span className="hidden sm:inline"> · {formatHours(category.total / dayCount)} a day</span>
-                    </span>
-                  </span>
-                </div>
-                <div className="mt-2 h-1.5 rounded-full bg-stone-200/60">
-                  <div
-                    className="h-full rounded-full"
-                    style={{ width: `${top > 0 ? (category.total / top) * 100 : 0}%`, backgroundColor: category.color }}
+            <li
+              key={category.id}
+              role="button"
+              tabIndex={0}
+              aria-pressed={!isHidden}
+              onClick={() => toggle(category.id)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  toggle(category.id);
+                }
+              }}
+              className={`grid cursor-pointer grid-cols-[1fr_auto] items-center gap-x-4 border-t border-stone-100 py-2.5 text-sm first:border-t-0 sm:grid-cols-[10rem_1fr_auto_2.75rem] ${
+                isHidden ? "opacity-40" : ""
+              }`}
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: category.color }} />
+                {category.id === "uncategorized" ? (
+                  <span className={`truncate ${isHidden ? "line-through" : ""}`}>{category.name}</span>
+                ) : (
+                  <Link
+                    href={`/trends/${category.id}?${query}`}
+                    onClick={(event) => event.stopPropagation()}
+                    className={`truncate hover:underline ${isHidden ? "line-through" : ""}`}
+                  >
+                    {category.name}
+                  </Link>
+                )}
+              </span>
+              {/* The bar: done solid, then planned outlined (from sm up) */}
+              <span className="hidden h-1.5 overflow-hidden rounded-full bg-stone-100 sm:flex">
+                <span style={{ width: `${top > 0 ? (category.total / top) * 100 : 0}%`, backgroundColor: category.color }} />
+                {planned > 0.005 && (
+                  <span
+                    className="rounded-r-full"
+                    style={{
+                      width: `${(planned / top) * 100}%`,
+                      backgroundColor: `${category.color}2a`,
+                      boxShadow: `inset 0 0 0 1.2px ${category.color}`,
+                    }}
                   />
-                </div>
-              </div>
+                )}
+              </span>
+              <span className="text-right tabular-nums">
+                <span className="font-semibold">{formatHours(category.total)}</span>
+                {planned > 0.005 && <span className="text-xs text-stone-500"> + {formatHours(planned)} planned</span>}
+              </span>
+              <span className="hidden text-right text-xs tabular-nums text-stone-500 sm:inline">
+                {Math.round(category.share * 100)}%
+              </span>
             </li>
           );
         })}
@@ -565,9 +663,10 @@ function Tooltip({
   position: number;
 }) {
   const parts = bar.values
-    .map((value, index) => ({ category: categories[index], value }))
-    .filter((part) => part.value > 0)
-    .sort((a, b) => b.value - a.value);
+    .map((value, index) => ({ category: categories[index], value, planned: bar.planned?.[index] ?? 0 }))
+    .filter((part) => part.value > 0 || part.planned > 0.005)
+    .sort((a, b) => b.value + b.planned - (a.value + a.planned));
+  const plannedTotal = sum(bar.planned ?? []);
   return (
     <div
       className="pointer-events-none absolute top-2 z-10 w-max max-w-[14rem] rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-lg"
@@ -578,7 +677,12 @@ function Tooltip({
         <p className="mt-1 text-stone-500">None yet</p>
       ) : (
         <>
-          <p className="mt-1 font-semibold tabular-nums">Total: {show(total)}</p>
+          <p className="mt-1 font-semibold tabular-nums">
+            {bar.future ? `Planned: ${show(plannedTotal)}` : `Total: ${show(total)}`}
+            {!bar.future && plannedTotal > 0.005 && (
+              <span className="font-normal text-stone-500"> + {show(plannedTotal)} planned</span>
+            )}
+          </p>
           <ul className="mt-1.5 space-y-0.5 border-t border-stone-100 pt-1.5">
             {parts.map((part) => (
               <li key={part.category.id} className="flex items-center justify-between gap-4 tabular-nums">
@@ -586,7 +690,12 @@ function Tooltip({
                   <span className="size-2 shrink-0 rounded-sm" style={{ backgroundColor: part.category.color }} />
                   <span className="truncate text-stone-600">{part.category.name}</span>
                 </span>
-                <span className="font-medium">{show(part.value)}</span>
+                <span className="font-medium">
+                  {bar.future ? show(part.planned) : show(part.value)}
+                  {!bar.future && part.planned > 0.005 && (
+                    <span className="font-normal text-stone-500"> + {show(part.planned)}</span>
+                  )}
+                </span>
               </li>
             ))}
           </ul>

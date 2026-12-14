@@ -166,15 +166,18 @@ export async function loadPlanRates(
   };
 }
 
-// Day goals, per category and week: how many days had a day goal and how many got there, and
-// the hours set and done (a day counts up to its goal, so going over one day doesn't make up
-// for another). Finished days only: today isn't counted until it's over. Only Goal
-// categories count (a day limit isn't something to get done). With categoryId, only that one.
-// How a day went against its day goal; "none" is no goal that day (or not finished yet)
-export type DayStatus = "met" | "partly" | "missed" | "none";
+// Day goals and day limits, per category and week. For a goal: how many days had one and how
+// many got there, and the hours set and done (a day counts up to its goal, so going over one
+// day doesn't make up for another). For a limit: how many days had one and how many stayed
+// within it. Finished days only: today isn't counted until it's over. With categoryId, only
+// that one.
+// How a day went against its day goal (met, partly, missed) or day limit (met is within it,
+// over is past it); "none" is nothing set that day (or not finished yet)
+export type DayStatus = "met" | "partly" | "missed" | "over" | "none";
 
 export type DayGoalStat = {
   categoryId: string;
+  isLimit: boolean;
   weekStart: string;
   days: number;
   daysMet: number;
@@ -208,7 +211,7 @@ export async function loadDayGoalRates(
     return [];
   }
 
-  const goalIds = new Set(kindsResult.data.filter((row) => row.kind === "goal").map((row) => row.id));
+  const kinds = new Map(kindsResult.data.map((row) => [row.id, row.kind]));
   const dayIndex = new Map(days.map((day, index) => [day.date, index]));
   // The week a day is in: the last week that starts on or before it
   const weekOf = (date: string) => [...weeks].reverse().find((week) => week.weekStart <= date)?.weekStart;
@@ -216,7 +219,10 @@ export async function loadDayGoalRates(
 
   for (const plan of plansResult.data) {
     const goal = Number(plan.planned_hours);
-    if (goal <= 0 || !goalIds.has(plan.category_id) || (categoryId && plan.category_id !== categoryId)) {
+    const kind = kinds.get(plan.category_id);
+    // A goal needs hours to reach; a limit can be 0 (none allowed). Tracking only doesn't count.
+    const isLimit = kind === "limit";
+    if ((kind === "goal" && goal <= 0) || (kind !== "goal" && !isLimit) || (categoryId && plan.category_id !== categoryId)) {
       continue;
     }
     const index = dayIndex.get(plan.plan_date);
@@ -228,6 +234,7 @@ export async function loadDayGoalRates(
     const key = `${plan.category_id}:${weekStart}`;
     const stat = stats.get(key) ?? {
       categoryId: plan.category_id,
+      isLimit,
       weekStart,
       days: 0,
       daysMet: 0,
@@ -235,13 +242,13 @@ export async function loadDayGoalRates(
       done: 0,
       byDay: Array.from({ length: 7 }, (): DayStatus => "none"),
     };
-    const met = done >= goal - 0.005;
+    const met = isLimit ? done <= goal + 0.005 : done >= goal - 0.005;
     stat.days++;
     stat.daysMet += met ? 1 : 0;
     // Which day of the week (both dates are plain days, so UTC math is exact)
     const weekday = Math.round((Date.parse(plan.plan_date) - Date.parse(weekStart)) / 86_400_000);
     if (weekday >= 0 && weekday < 7) {
-      stat.byDay[weekday] = met ? "met" : done > 0.005 ? "partly" : "missed";
+      stat.byDay[weekday] = met ? "met" : isLimit ? "over" : done > 0.005 ? "partly" : "missed";
     }
     stat.set += goal;
     stat.done += Math.min(done, goal);

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import AppHeader from "@/components/app-header";
 import ReconnectGoogle from "@/components/reconnect-google";
@@ -5,9 +6,9 @@ import { createClient } from "@/lib/supabase/server";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
 import { loadDayGoalRates, loadWeekGoals } from "@/lib/trend-goals";
 import { loadTrends, rangeQuery } from "@/lib/trends";
+import { loadWeekPlan } from "@/lib/week-plan";
+import GoalsCard from "./goals-card";
 import PatternsCard from "./patterns-card";
-import DayGoalsCard from "./day-goals-card";
-import WeekGoalsCard from "./week-goals-card";
 import RangePicker from "./range-picker";
 
 type TrendsPageProps = {
@@ -39,20 +40,21 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
   const { range, from, to } = await searchParams;
   // The range's history
   const trends = sync?.status === "ok" ? await loadTrends(sync.timeZone, range, from, to) : null;
-  // Week goals met, and day goals met, over the same weeks
-  const [goalRows, dayGoals] =
+  // Week goals and day goals over the same weeks, and what's still planned this week
+  const [goalRows, dayGoals, weekPlan] =
     sync?.status === "ok" && trends
       ? await Promise.all([
           loadWeekGoals(trends.weeks, trends.categories),
           loadDayGoalRates(trends.weeks, trends.days, trends.categories),
+          loadWeekPlan(user.id, sync.timeZone),
         ])
-      : [[], []];
+      : [[], [], null];
 
   return (
     <div className="min-h-screen">
       <AppHeader email={user.email} />
 
-      <main className="mx-auto max-w-5xl px-6 py-12">
+      <main className="mx-auto max-w-4xl px-6 py-12">
         <h1 className="text-2xl font-semibold tracking-tight">Trends</h1>
         <p className="mt-2 text-stone-600">Where your time goes, and when.</p>
         {trends && trends.historyDays >= MIN_HISTORY_DAYS && (
@@ -95,18 +97,43 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
 
         {trends && trends.categories.length > 0 && trends.historyDays >= MIN_HISTORY_DAYS && (
           <>
+            {/* Where your time went: the chart, then each category */}
+            <Section label="Where" title="Where your time went">
+              Each day by category. Switch to Done + planned to add what&apos;s still planned this week, outlined.
+            </Section>
             <PatternsCard
               periodLabel={trends.periodLabel}
               days={trends.days}
               weeks={trends.weeks}
               categories={trends.categories}
               breakdownQuery={rangeQuery(trends)}
+              planned={weekPlan ? { dates: weekPlan.dates, byCategory: weekPlan.aheadByCategory } : undefined}
             />
-            {goalRows.length > 0 && <WeekGoalsCard rows={goalRows} weeks={trends.weeks} />}
-            <DayGoalsCard key={rangeQuery(trends)} stats={dayGoals} weeks={trends.weeks} categories={trends.categories} />
+
+            {/* How your goals are going: one line per goal or limit */}
+            {(goalRows.length > 0 || dayGoals.length > 0) && (
+              <>
+                <Section label="Goals" title="How your goals are going">
+                  Each goal and limit on one line: last week day by day, the weeks before against their goal, and this week so far.
+                </Section>
+                <div className="mt-4">
+                  <GoalsCard categories={trends.categories} weeks={trends.weeks} goalRows={goalRows} dayGoals={dayGoals} />
+                </div>
+              </>
+            )}
           </>
         )}
       </main>
+    </div>
+  );
+}
+// A section's small label, heading and one line about it
+function Section({ label, title, children }: { label: string; title: string; children: ReactNode }) {
+  return (
+    <div className="mt-12">
+      <p className="text-xs font-semibold tracking-wider text-stone-400 uppercase">{label}</p>
+      <h2 className="mt-1 text-lg font-semibold">{title}</h2>
+      <p className="mt-1 text-sm text-stone-500">{children}</p>
     </div>
   );
 }

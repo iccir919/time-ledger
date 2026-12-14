@@ -56,11 +56,12 @@ export default function DayGoalsCard({
       <div className="flex items-baseline justify-between gap-3 text-sm tabular-nums">
         <span className="min-w-0 truncate">{label}</span>
         <span className="shrink-0">
+          {stat.isLimit && <span className="text-xs text-stone-500">within </span>}
           <span className="font-semibold">
             {stat.daysMet} of {stat.days}
           </span>{" "}
           <span className="text-xs text-stone-500">
-            days · {formatHours(stat.done).replace(/h$/, "")} of {formatHours(stat.set)}
+            days{stat.isLimit ? "" : ` · ${formatHours(stat.done).replace(/h$/, "")} of ${formatHours(stat.set)}`}
           </span>
         </span>
       </div>
@@ -90,7 +91,7 @@ export default function DayGoalsCard({
             )
           )}
         </ul>
-        <Key />
+        <Key limits={category !== undefined && stats.some((stat) => stat.isLimit)} />
       </section>
     );
   }
@@ -138,7 +139,7 @@ export default function DayGoalsCard({
           )
         )}
       </ul>
-      <Key />
+      <Key limits={stats.some((stat) => stat.isLimit)} />
     </section>
   );
 }
@@ -146,9 +147,10 @@ export default function DayGoalsCard({
 const DOT = "size-4 shrink-0 rounded-full";
 const LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
 
-// One dot per day, Monday to Sunday, each with its letter under it: filled when met, half filled
-// when partly done, an empty ring when missed, gray when there was no goal (or it isn't over)
-function Dots({ byDay, color }: { byDay: DayStatus[]; color: string }) {
+// One dot per day, Monday to Sunday, each with its letter under it: filled when met (or within a
+// limit), half filled when partly done, an empty ring when missed, striped when over a limit,
+// gray when nothing was set (or the day isn't over)
+export function Dots({ byDay, color }: { byDay: DayStatus[]; color: string }) {
   return (
     <div className="mt-2 flex gap-1.5" aria-hidden="true">
       {byDay.map((status, index) => (
@@ -161,7 +163,18 @@ function Dots({ byDay, color }: { byDay: DayStatus[]; color: string }) {
   );
 }
 
-function Dot({ status, color }: { status: DayStatus; color: string }) {
+export function Dot({ status, color }: { status: DayStatus; color: string }) {
+  if (status === "over") {
+    return (
+      <span
+        className={`${DOT} border-[1.5px]`}
+        style={{
+          borderColor: color,
+          background: `repeating-linear-gradient(135deg, ${color} 0 2.5px, white 2.5px 5px)`,
+        }}
+      />
+    );
+  }
   if (status === "met") {
     return <span className={DOT} style={{ backgroundColor: color }} />;
   }
@@ -179,15 +192,23 @@ function Dot({ status, color }: { status: DayStatus; color: string }) {
   return <span className={`${DOT} bg-stone-200/70`} />;
 }
 
-// What the dots mean
-function Key() {
+// What the dots mean (limits add "over a limit")
+export function Key({ limits = false }: { limits?: boolean }) {
   const gray = "#78716c";
+  const statuses: DayStatus[] = limits ? ["met", "partly", "missed", "over", "none"] : ["met", "partly", "missed", "none"];
+  const words: Record<DayStatus, string> = {
+    met: limits ? "met, or within a limit" : "met",
+    partly: "partly",
+    missed: "missed",
+    over: "over a limit",
+    none: "nothing set",
+  };
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-stone-100 pt-3 text-xs text-stone-500">
-      {(["met", "partly", "missed", "none"] as DayStatus[]).map((status) => (
-        <span key={status} className="flex items-center gap-1.5">
+    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-stone-100 pt-3 text-xs text-stone-500">
+      {statuses.map((status) => (
+        <span key={status} className="flex items-center gap-1.5 whitespace-nowrap">
           <Dot status={status} color={gray} />
-          {status === "none" ? "no goal" : status}
+          {words[status]}
         </span>
       ))}
     </div>
