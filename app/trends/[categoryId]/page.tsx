@@ -6,7 +6,7 @@ import { formatHours } from "@/lib/hours";
 import { createClient } from "@/lib/supabase/server";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
 import { loadDayGoalRates, loadWeekGoals, type GoalRow } from "@/lib/trend-goals";
-import { WEEKDAYS, loadTrends, rangeQuery, type TrendCategory, type TrendWeek } from "@/lib/trends";
+import { WEEKDAYS, emptyCategory, loadTrends, rangeQuery, type TrendCategory, type TrendWeek } from "@/lib/trends";
 import PatternsCard from "../patterns-card";
 import DayGoalsCard from "../day-goals-card";
 import RangePicker from "../range-picker";
@@ -39,7 +39,15 @@ export default async function CategoryTrendsPage({ params, searchParams }: Categ
   }
 
   const trends = sync?.status === "ok" ? await loadTrends(sync.timeZone, range, from, to) : null;
-  const category = trends?.categories.find((candidate) => candidate.id === categoryId);
+  // The category, from this range's data; one with no time in the range still opens, with zeros
+  // (so switching to a short range doesn't land on "not found")
+  let category = trends?.categories.find((candidate) => candidate.id === categoryId);
+  if (trends && !category && categoryId !== "uncategorized") {
+    const { data: info } = await supabase.from("categories").select("id, name, color").eq("id", categoryId).maybeSingle();
+    if (info) {
+      category = emptyCategory(info, trends.days.length, trends.weeks.length);
+    }
+  }
 
   // Its week goals, and how many of its day goals were met
   const [goalRows, dayGoals] =
@@ -51,7 +59,7 @@ export default async function CategoryTrendsPage({ params, searchParams }: Categ
       : [[], []];
   const goalRow = goalRows.find((row) => row.id === categoryId) ?? null;
 
-  // Synced fine but this category has no time in this range (or doesn't exist)
+  // Synced fine but this category doesn't exist
   if (sync?.status === "ok" && !category) {
     notFound();
   }
@@ -102,7 +110,7 @@ export default async function CategoryTrendsPage({ params, searchParams }: Categ
 
             <Stats category={category} weeks={trends.weeks} goalRow={goalRow} />
             <WeekGoals category={category} weeks={trends.weeks} goalRow={goalRow} />
-            <DayGoalsCard stats={dayGoals} weeks={trends.weeks} categories={[category]} category={category} />
+            <DayGoalsCard key={rangeQuery(trends)} stats={dayGoals} weeks={trends.weeks} categories={[category]} category={category} />
             <PatternsCard
               periodLabel={trends.periodLabel}
               days={trends.days}

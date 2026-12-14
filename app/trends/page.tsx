@@ -103,7 +103,7 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
               breakdownQuery={rangeQuery(trends)}
             />
             {goalRows.length > 0 && <WeekGoalsCard rows={goalRows} weeks={trends.weeks} />}
-            <DayGoalsCard stats={dayGoals} weeks={trends.weeks} categories={trends.categories} />
+            <DayGoalsCard key={rangeQuery(trends)} stats={dayGoals} weeks={trends.weeks} categories={trends.categories} />
           </>
         )}
       </main>

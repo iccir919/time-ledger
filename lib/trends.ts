@@ -392,3 +392,22 @@ export async function loadTrends(
 export function rangeQuery(trends: Pick<Trends, "range" | "from" | "to">) {
   return trends.range === "custom" ? `range=custom&from=${trends.from}&to=${trends.to}` : `range=${trends.range}`;
 }
+
+// A category with no time in the range: all zeros, so its page still opens
+export function emptyCategory(
+  info: { id: string; name: string; color: string },
+  dayCount: number,
+  weekCount: number
+): TrendCategory {
+  return {
+    ...info,
+    dayHours: Array.from({ length: dayCount }, () => 0),
+    weekHours: Array.from({ length: weekCount }, () => 0),
+    weekdayAverage: WEEKDAYS.map(() => null),
+    hourMinutes: Array.from({ length: 24 }, () => 0),
+    total: 0,
+    weeklyAverage: 0,
+    share: 0,
+    topTitles: [],
+  };
+}

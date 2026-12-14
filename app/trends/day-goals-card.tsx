@@ -32,7 +32,9 @@ export default function DayGoalsCard({
   // Start on the latest finished week with day goals (this week only if it's the only one)
   const finished = weeksWithGoals.filter((week) => !week.isCurrent);
   const startIndex = weeksWithGoals.indexOf(finished.at(-1) ?? weeksWithGoals.at(-1)!);
-  const [index, setIndex] = useState(startIndex);
+  const [picked, setIndex] = useState(startIndex);
+  // Never past the weeks there are (the range can change under it)
+  const index = Math.min(Math.max(picked, 0), weeksWithGoals.length - 1);
 
   if (weeksWithGoals.length === 0) {
     return null;
