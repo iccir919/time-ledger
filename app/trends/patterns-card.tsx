@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { overlapNote } from "@/lib/clock-time";
 import { formatHours } from "@/lib/hours";
 import { niceScale, pickLabels } from "@/lib/chart-scale";
@@ -39,6 +39,8 @@ type PatternsCardProps = {
   // On Trends: what's still planned on each day of this week, per category (day goals and Plan
   // blocks), for the "Done + planned" switch
   planned?: { dates: string[]; byCategory: Record<string, number[]> };
+  // On Trends: the range switch, shown at the top of the card so it clearly sets the chart
+  rangePicker?: ReactNode;
 };
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
@@ -68,7 +70,15 @@ type Bar = {
 // bar shows its total and each category. Every view is stacked bars by category color,
 // with an axis. Tapping a category in the legend hides it (tap again to bring it back), so any
 // few can be compared; each category's own page is for looking at one alone.
-export default function PatternsCard({ periodLabel, days, weeks, categories, breakdownQuery, planned }: PatternsCardProps) {
+export default function PatternsCard({
+  periodLabel,
+  days,
+  weeks,
+  categories,
+  breakdownQuery,
+  planned,
+  rangePicker,
+}: PatternsCardProps) {
   const groups = GROUPS.filter((group) => days.length >= group.minDays);
   const [picked, setGroup] = useState<GroupBy>("day");
   // A choice the range is too short for falls back to Day
@@ -93,6 +103,29 @@ export default function PatternsCard({ periodLabel, days, weeks, categories, bre
     setHidden(next);
   };
 
+  // Done, or done plus what's still planned this week
+  const plannedSwitch = (
+    <div className="flex w-fit gap-0.5 rounded-full bg-stone-100 p-1 text-xs" role="radiogroup" aria-label="Show">
+      {[
+        { value: false, label: "Done" },
+        { value: true, label: "+ Planned" },
+      ].map((option) => (
+        <button
+          key={option.label}
+          type="button"
+          role="radio"
+          aria-checked={withPlanned === option.value}
+          onClick={() => setWithPlanned(option.value)}
+          className={`whitespace-nowrap rounded-full px-3 py-1 transition-colors ${
+            withPlanned === option.value ? "bg-white font-medium text-stone-900 shadow-sm" : "text-stone-600 hover:text-stone-900"
+          }`}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+
   const titles: Record<GroupBy, string> = {
     day: "Hours each day",
     week: "Hours each week",
@@ -103,34 +136,27 @@ export default function PatternsCard({ periodLabel, days, weeks, categories, bre
 
   return (
     <section className="mt-4 rounded-xl border border-stone-200 bg-white p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="font-semibold">{titles[group]}</h2>
-          <p className="mt-0.5 text-sm text-stone-500">{periodLabel}</p>
-        </div>
-        {/* Done, or done plus what's still planned this week (outlined) */}
-        {hasPlanned && (
-          <div className="flex gap-0.5 rounded-full bg-stone-100 p-1 text-xs" role="radiogroup" aria-label="Show">
-            {[
-              { value: false, label: "Done" },
-              { value: true, label: "Done + planned" },
-            ].map((option) => (
-              <button
-                key={option.label}
-                type="button"
-                role="radio"
-                aria-checked={withPlanned === option.value}
-                onClick={() => setWithPlanned(option.value)}
-                className={`whitespace-nowrap rounded-full px-3 py-1 transition-colors ${
-                  withPlanned === option.value ? "bg-white font-medium text-stone-900 shadow-sm" : "text-stone-600 hover:text-stone-900"
-                }`}
-              >
-                {option.label}
-              </button>
-            ))}
+      {rangePicker ? (
+        <>
+          {/* Trends: the ranges on top (with the switch beside them from sm up), then the dates */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="sm:max-w-[34rem] sm:flex-1">{rangePicker}</div>
+            {hasPlanned && <div className="hidden sm:block">{plannedSwitch}</div>}
           </div>
-        )}
-      </div>
+          <div className="mt-4 flex items-center justify-between gap-3">
+            <p className="text-[15px] font-semibold tabular-nums">{periodLabel}</p>
+            {hasPlanned && <div className="sm:hidden">{plannedSwitch}</div>}
+          </div>
+        </>
+      ) : (
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-semibold">{titles[group]}</h2>
+            <p className="mt-0.5 text-sm text-stone-500">{periodLabel}</p>
+          </div>
+          {hasPlanned && plannedSwitch}
+        </div>
+      )}
 
       {categories.length > 1 && breakdownQuery === undefined && (
         <div className="mt-4 flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-stone-600">
@@ -299,18 +325,20 @@ function StackedBars({
                           />
                         ) : null
                       )}
-                      {(bar.planned ?? []).map((value, categoryIndex) =>
-                        value > 0.005 ? (
-                          <span
-                            key={`planned-${categories[categoryIndex].id}`}
-                            className="box-border rounded-[2px] last:rounded-t-[3px]"
-                            style={{
-                              flexGrow: value,
-                              backgroundColor: `${categories[categoryIndex].color}26`,
-                              boxShadow: `inset 0 0 0 1.5px ${categories[categoryIndex].color}`,
-                            }}
-                          />
-                        ) : null
+                      {sum(bar.planned ?? []) > 0.005 && (
+                        <span
+                          className="flex flex-col-reverse rounded-t-[3px] outline-1 -outline-offset-1 outline-stone-500 outline-dashed"
+                          style={{ flexGrow: sum(bar.planned ?? []) }}
+                        >
+                          {(bar.planned ?? []).map((value, categoryIndex) =>
+                            value > 0.005 ? (
+                              <span
+                                key={`planned-${categories[categoryIndex].id}`}
+                                style={{ flexGrow: value, backgroundColor: `${categories[categoryIndex].color}47` }}
+                              />
+                            ) : null
+                          )}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -319,7 +347,7 @@ function StackedBars({
             </div>
             {average !== null && (
               <div
-                className="pointer-events-none absolute inset-x-0 border-t-[1.5px] border-dashed border-stone-500"
+                className="pointer-events-none absolute inset-x-0 border-t border-dashed border-stone-400"
                 style={{ bottom: `${(average / top) * 100}%` }}
               />
             )}
@@ -365,6 +393,15 @@ function realTotal(values: number[], clockHours: number) {
 
 // The categories shown: all of them, minus any hidden in the legend
 type ViewProps = { shown: TrendCategory[] };
+
+// The labels under the chart, plus the last planned day when there are days ahead (and room)
+const withLastPlanned = (labels: Set<number>, bars: Bar[]) => {
+  const last = bars.length - 1;
+  if (bars[last]?.future && ![...labels].some((index) => index >= last - 2)) {
+    return new Set([...labels, last]);
+  }
+  return labels;
+};
 type Plan = { dates: string[]; byCategory: Record<string, number[]> } | null;
 
 // What's still planned on a date, per shown category (zeros when nothing, or the switch is off)
@@ -373,6 +410,8 @@ const plannedOn = (plan: Plan, shown: TrendCategory[], date: string) => {
   return shown.map((category) => (index >= 0 ? (plan!.byCategory[category.id]?.[index] ?? 0) : 0));
 };
 const dayLabel = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const weekdayOf = (date: string) =>
+  new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" }).format(new Date(`${date}T12:00:00Z`));
 
 function DaysView({ days, shown, plan }: ViewProps & { days: TrendDay[]; plan: Plan }) {
   const bars: Bar[] = days.map((day, index) => {
@@ -380,7 +419,8 @@ function DaysView({ days, shown, plan }: ViewProps & { days: TrendDay[]; plan: P
     return {
       key: day.date,
       label: day.isToday ? "Today" : day.label,
-      title: day.isToday ? "Today (so far)" : day.label,
+      // "Mon, Dec 14" in the hover box
+      title: day.isToday ? `Today, ${weekdayOf(day.date)}, ${day.label} (so far)` : `${weekdayOf(day.date)}, ${day.label}`,
       values,
       planned: day.isToday ? plannedOn(plan, shown, day.date) : undefined,
       clock: realTotal(values, day.clockHours),
@@ -394,8 +434,8 @@ function DaysView({ days, shown, plan }: ViewProps & { days: TrendDay[]; plan: P
     const label = dayLabel.format(new Date(`${date}T12:00:00Z`));
     bars.push({
       key: date,
-      label,
-      title: `${label} (planned)`,
+      label: weekdayOf(date),
+      title: `${weekdayOf(date)}, ${label} (planned)`,
       values: shown.map(() => 0),
       planned: plannedOn(plan, shown, date),
       future: true,
@@ -409,7 +449,7 @@ function DaysView({ days, shown, plan }: ViewProps & { days: TrendDay[]; plan: P
     <StackedBars
       bars={bars}
       categories={shown}
-      labels={pickLabels(bars.length, bars.findIndex((bar) => bar.current))}
+      labels={withLastPlanned(pickLabels(bars.length, bars.findIndex((bar) => bar.current)), bars)}
       average={average}
       averageLabel="Average day"
       waiting="The average line shows after a full week."
@@ -622,12 +662,8 @@ function Breakdown({
                 <span style={{ width: `${top > 0 ? (category.total / top) * 100 : 0}%`, backgroundColor: category.color }} />
                 {planned > 0.005 && (
                   <span
-                    className="rounded-r-full"
-                    style={{
-                      width: `${(planned / top) * 100}%`,
-                      backgroundColor: `${category.color}2a`,
-                      boxShadow: `inset 0 0 0 1.2px ${category.color}`,
-                    }}
+                    className="rounded-r-full outline-1 -outline-offset-1 outline-stone-500 outline-dashed"
+                    style={{ width: `${(planned / top) * 100}%`, backgroundColor: `${category.color}47` }}
                   />
                 )}
               </span>
@@ -642,6 +678,19 @@ function Breakdown({
           );
         })}
       </ul>
+      {/* What solid and tinted mean, when planned time is showing */}
+      {plan && (
+        <div className="mt-2 flex items-center gap-3 text-xs text-stone-500">
+          <span className="flex items-center gap-1.5">
+            <span className="h-2.5 w-3 rounded-[2px] bg-stone-500" />
+            done
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="h-2.5 w-3 rounded-[2px] bg-stone-500/30 outline-1 -outline-offset-1 outline-stone-500 outline-dashed" />
+            planned
+          </span>
+        </div>
+      )}
     </div>
   );
 }

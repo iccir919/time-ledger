@@ -17,6 +17,7 @@ export default function RangePicker({
   dataStart,
   today,
   periodLabel,
+  showDates = true,
 }: {
   ranges: TrendRange[];
   current: RangeKey;
@@ -26,6 +27,8 @@ export default function RangePicker({
   dataStart: string;
   today: string;
   periodLabel: string;
+  // Off when the dates show elsewhere (in the chart card on Trends)
+  showDates?: boolean;
 }) {
   const [custom, setCustom] = useState(current === "custom");
   // The app's own switch: a gray track, the chosen option raised in white (like Day / Week /
@@ -99,7 +102,7 @@ export default function RangePicker({
       )}
 
       {/* The dates, centered with room above and below */}
-      <p className="mt-4 mb-1 text-center text-sm tabular-nums text-stone-600">{periodLabel}</p>
+      {showDates && <p className="mt-4 mb-1 text-center text-sm tabular-nums text-stone-600">{periodLabel}</p>}
     </div>
   );
 }

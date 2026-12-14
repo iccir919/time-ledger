@@ -57,21 +57,6 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
       <main className="mx-auto max-w-4xl px-6 py-12">
         <h1 className="text-2xl font-semibold tracking-tight">Trends</h1>
         <p className="mt-2 text-stone-600">Where your time goes, and when.</p>
-        {trends && trends.historyDays >= MIN_HISTORY_DAYS && (
-          <div className="mt-6">
-            <RangePicker
-              ranges={trends.ranges}
-              current={trends.range}
-              basePath="/trends"
-              from={trends.from}
-              to={trends.to}
-              dataStart={trends.dataStart}
-              today={trends.today}
-              periodLabel={trends.periodLabel}
-            />
-          </div>
-        )}
-
         {sync === null && (
           <p className="mt-10 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             Couldn&apos;t sync with Google Calendar right now. Try refreshing the page.
@@ -97,18 +82,30 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
 
         {trends && trends.categories.length > 0 && trends.historyDays >= MIN_HISTORY_DAYS && (
           <>
-            {/* Where your time went: the chart, then each category */}
-            <Section label="Where" title="Where your time went">
-              Each day by category. Switch to Done + planned to add what&apos;s still planned this week, outlined.
-            </Section>
-            <PatternsCard
-              periodLabel={trends.periodLabel}
-              days={trends.days}
-              weeks={trends.weeks}
-              categories={trends.categories}
-              breakdownQuery={rangeQuery(trends)}
-              planned={weekPlan ? { dates: weekPlan.dates, byCategory: weekPlan.aheadByCategory } : undefined}
-            />
+            {/* The chart card: the ranges and dates on top, the chart, then each category */}
+            <div className="mt-6">
+              <PatternsCard
+                periodLabel={trends.periodLabel}
+                days={trends.days}
+                weeks={trends.weeks}
+                categories={trends.categories}
+                breakdownQuery={rangeQuery(trends)}
+                planned={weekPlan ? { dates: weekPlan.dates, byCategory: weekPlan.aheadByCategory } : undefined}
+                rangePicker={
+                  <RangePicker
+                    ranges={trends.ranges}
+                    current={trends.range}
+                    basePath="/trends"
+                    from={trends.from}
+                    to={trends.to}
+                    dataStart={trends.dataStart}
+                    today={trends.today}
+                    periodLabel={trends.periodLabel}
+                    showDates={false}
+                  />
+                }
+              />
+            </div>
 
             {/* How your goals are going: one line per goal or limit */}
             {(goalRows.length > 0 || dayGoals.length > 0) && (
