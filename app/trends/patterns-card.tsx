@@ -1,24 +1,23 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { overlapNote } from "@/lib/clock-time";
 import { formatHours } from "@/lib/hours";
 import { niceScale, pickLabels } from "@/lib/chart-scale";
 import type { TrendCategory, TrendDay, TrendWeek } from "@/lib/trends";
 
-type View = "time" | "weekdays" | "hours";
+type GroupBy = "day" | "week" | "month" | "weekday" | "hour";
 
-// Three tabs, so they fit on a phone without scrolling. "Over time" picks days, weeks or months
-// by itself from how long the range is.
-const VIEWS: { key: View; label: string }[] = [
-  { key: "time", label: "Over time" },
-  { key: "weekdays", label: "By weekday" },
-  { key: "hours", label: "By hour" },
+// "Group by", under the chart, like the original time tracker. An option shows only when the
+// range is long enough for it: weeks and weekdays need two weeks, months need about two months.
+const GROUPS: { key: GroupBy; label: string; minDays: number }[] = [
+  { key: "day", label: "Day", minDays: 0 },
+  { key: "week", label: "Week", minDays: 14 },
+  { key: "month", label: "Month", minDays: 45 },
+  { key: "weekday", label: "Weekday", minDays: 14 },
+  { key: "hour", label: "Time of day", minDays: 0 },
 ];
-
-// Up to about a month shows each day; up to about four months, each week; longer, each month
-type Step = "days" | "weeks" | "months";
-const stepFor = (dayCount: number): Step => (dayCount <= 31 ? "days" : dayCount <= 120 ? "weeks" : "months");
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -34,6 +33,9 @@ type PatternsCardProps = {
   days: TrendDay[];
   weeks: TrendWeek[];
   categories: TrendCategory[];
+  // On Trends: the categories breakdown under the chart, each linking to its page with this
+  // range ("range=30d"). Left out on a category's own page.
+  breakdownQuery?: string;
 };
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
@@ -54,13 +56,16 @@ type Bar = {
   empty?: boolean;
 };
 
-// One card, three ways to look at the same done time: over time (each day, week or month, by
-// the range's length), the average weekday, and the average day hour by hour. Every view is stacked bars by category color,
+// The chart card, like the original time tracker: stacked bars by category, grouped by day,
+// week, month, average weekday or time of day (chosen under the chart). Hovering or tapping a
+// bar shows its total and each category. Every view is stacked bars by category color,
 // with an axis. Tapping a category in the legend hides it (tap again to bring it back), so any
 // few can be compared; each category's own page is for looking at one alone.
-export default function PatternsCard({ periodLabel, days, weeks, categories }: PatternsCardProps) {
-  const [view, setView] = useState<View>("time");
-  const step = stepFor(days.length);
+export default function PatternsCard({ periodLabel, days, weeks, categories, breakdownQuery }: PatternsCardProps) {
+  const groups = GROUPS.filter((group) => days.length >= group.minDays);
+  const [picked, setGroup] = useState<GroupBy>("day");
+  // A choice the range is too short for falls back to Day
+  const group = groups.some((option) => option.key === picked) ? picked : "day";
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const shown = categories.filter((category) => !hidden.has(category.id));
   // Hide or bring back one category; the last one shown stays, so the chart is never empty
@@ -74,38 +79,20 @@ export default function PatternsCard({ periodLabel, days, weeks, categories }: P
     setHidden(next);
   };
 
-  const subtitles: Record<View, string> = {
-    time: `Hours each ${step === "days" ? "day" : step === "weeks" ? "week" : "month"}, ${periodLabel}`,
-    weekdays: `Average hours on each weekday, ${periodLabel}`,
-    hours: `Minutes in each hour of an average day, ${periodLabel}`,
+  const titles: Record<GroupBy, string> = {
+    day: "Hours each day",
+    week: "Hours each week",
+    month: "Hours each month",
+    weekday: "Average hours on each weekday",
+    hour: "Minutes in each hour of an average day",
   };
 
   return (
     <section className="mt-6 rounded-xl border border-stone-200 bg-white p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="font-semibold">Patterns</h2>
-          <p className="mt-0.5 text-sm text-stone-500">{subtitles[view]}</p>
-        </div>
-        <div className="flex max-w-full rounded-full bg-stone-100 p-1" role="tablist" aria-label="Patterns view">
-          {VIEWS.map((option) => (
-            <button
-              key={option.key}
-              type="button"
-              role="tab"
-              aria-selected={view === option.key}
-              onClick={() => setView(option.key)}
-              className={`shrink-0 rounded-full px-3 py-1 text-sm transition-colors ${
-                view === option.key ? "bg-white font-medium text-stone-900 shadow-sm" : "text-stone-500 hover:text-stone-800"
-              }`}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <h2 className="font-semibold">{titles[group]}</h2>
+      <p className="mt-0.5 text-sm text-stone-500">{periodLabel}</p>
 
-      {categories.length > 1 && (
+      {categories.length > 1 && breakdownQuery === undefined && (
         <div className="mt-4 flex flex-wrap items-center gap-x-1 gap-y-1 text-xs text-stone-600">
           {categories.map((category) => {
             const isHidden = hidden.has(category.id);
@@ -142,12 +129,43 @@ export default function PatternsCard({ periodLabel, days, weeks, categories }: P
       )}
 
       <div className="mt-4">
-        {view === "time" && step === "days" && <DaysView days={days} shown={shown} />}
-        {view === "time" && step === "weeks" && <WeeksView weeks={weeks} shown={shown} />}
-        {view === "time" && step === "months" && <MonthsView days={days} shown={shown} />}
-        {view === "weekdays" && <WeekdaysView shown={shown} />}
-        {view === "hours" && <HoursView shown={shown} />}
+        {group === "day" && <DaysView days={days} shown={shown} />}
+        {group === "week" && <WeeksView weeks={weeks} shown={shown} />}
+        {group === "month" && <MonthsView days={days} shown={shown} />}
+        {group === "weekday" && <WeekdaysView shown={shown} />}
+        {group === "hour" && <HoursView shown={shown} />}
       </div>
+
+      {/* Group by, under the chart */}
+      {groups.length > 1 && (
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5" role="radiogroup" aria-label="Group by">
+          <span className="mr-1 text-xs text-stone-500">Group by</span>
+          {groups.map((option) => (
+            <button
+              key={option.key}
+              type="button"
+              role="radio"
+              aria-checked={group === option.key}
+              onClick={() => setGroup(option.key)}
+              className={`rounded-md px-2.5 py-1 text-sm transition-colors ${
+                group === option.key ? "bg-stone-900 text-white" : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {breakdownQuery !== undefined && (
+        <Breakdown
+          categories={categories}
+          dayCount={days.length}
+          hidden={hidden}
+          toggle={toggle}
+          query={breakdownQuery}
+        />
+      )}
     </section>
   );
 }
@@ -179,6 +197,8 @@ function StackedBars({
   const gap = bars.length > 60 ? "gap-px" : bars.length > 24 ? "gap-0.5" : bars.length > 10 ? "gap-1.5" : "gap-4";
   // Few bars stay narrow, like in a chart, instead of stretching across the card
   const barWidth = bars.length <= 10 ? "max-w-16" : "";
+  // The bar being hovered (or tapped, on a phone): its box shows the total and each category
+  const [active, setActive] = useState<number | null>(null);
 
   return (
     <>
@@ -216,22 +236,28 @@ function StackedBars({
                 const real = bar.clock ?? heights[index];
                 const note = bar.clock !== undefined ? overlapNote(bar.overlap ?? 0, formatHours) : null;
                 return (
+                  // The whole column is the target (even a short bar), so it's easy to hover or tap
                   <div
                     key={bar.key}
-                    title={bar.empty ? `${bar.title}: none yet` : `${bar.title}: ${show(real)}${note ? ` (${note})` : ""}`}
-                    className={`flex min-w-0 flex-1 flex-col-reverse gap-px ${barWidth}`}
-                    style={{ height: `${(heights[index] / top) * 100}%` }}
+                    onMouseEnter={() => setActive(index)}
+                    onMouseLeave={() => setActive(null)}
+                    onClick={() => setActive(active === index ? null : index)}
+                    aria-label={bar.empty ? `${bar.title}: none yet` : `${bar.title}: ${show(real)}${note ? ` (${note})` : ""}`}
+                    className={`flex h-full min-w-0 flex-1 cursor-default flex-col justify-end ${barWidth} ${
+                      active !== null && active !== index ? "opacity-50" : ""
+                    }`}
                   >
-                    {bar.values.map((value, categoryIndex) =>
-                      value > 0 ? (
-                        <span
-                          key={categories[categoryIndex].id}
-                          title={`${bar.title} · ${categories[categoryIndex].name}: ${show(value)}`}
-                          className="last:rounded-t-[3px]"
-                          style={{ flexGrow: value, backgroundColor: categories[categoryIndex].color }}
-                        />
-                      ) : null
-                    )}
+                    <div className="flex flex-col-reverse gap-px" style={{ height: `${(heights[index] / top) * 100}%` }}>
+                      {bar.values.map((value, categoryIndex) =>
+                        value > 0 ? (
+                          <span
+                            key={categories[categoryIndex].id}
+                            className="last:rounded-t-[3px]"
+                            style={{ flexGrow: value, backgroundColor: categories[categoryIndex].color }}
+                          />
+                        ) : null
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -240,6 +266,17 @@ function StackedBars({
               <div
                 className="pointer-events-none absolute inset-x-0 border-t-[1.5px] border-dashed border-stone-500"
                 style={{ bottom: `${(average / top) * 100}%` }}
+              />
+            )}
+            {active !== null && bars[active] && (
+              <Tooltip
+                bar={bars[active]}
+                total={bars[active].clock ?? heights[active]}
+                categories={categories}
+                show={show}
+                // Left half: the box opens to the right of the bar; right half: to the left
+                left={active < bars.length / 2}
+                position={((active + 0.5) / bars.length) * 100}
               />
             )}
           </div>
@@ -421,4 +458,140 @@ function HoursView({ shown }: { shown: TrendCategory[] }) {
     values: shown.map((category) => category.hourMinutes[hour]),
   }));
   return <StackedBars bars={bars} categories={shown} unit="minutes" labels={new Set([0, 6, 12, 18])} />;
+}
+
+// Under the chart on Trends: each category's hours, share and hours a day for the range,
+// biggest first. Tapping a row hides it from the chart (tap again to bring it back), like the
+// original time tracker's events list; the name opens the category's own page.
+function Breakdown({
+  categories,
+  dayCount,
+  hidden,
+  toggle,
+  query,
+}: {
+  categories: TrendCategory[];
+  dayCount: number;
+  hidden: Set<string>;
+  toggle: (id: string) => void;
+  query: string;
+}) {
+  const sorted = [...categories].sort((a, b) => b.total - a.total);
+  const total = sum(categories.map((category) => category.total));
+  const top = sorted[0]?.total ?? 0;
+  return (
+    <div className="mt-6 border-t border-stone-100 pt-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h3 className="font-semibold">Categories</h3>
+        <p className="text-sm tabular-nums text-stone-500">
+          <span className="font-medium text-stone-900">{formatHours(total)}</span> total ·{" "}
+          <span className="font-medium text-stone-900">{formatHours(total / dayCount)}</span> a day
+        </p>
+      </div>
+      <p className="mt-0.5 text-xs text-stone-500">Tap a row to hide it from the chart</p>
+      <ul className="mt-3 space-y-2">
+        {sorted.map((category) => {
+          const isHidden = hidden.has(category.id);
+          return (
+            <li key={category.id}>
+              <div
+                role="button"
+                tabIndex={0}
+                aria-pressed={!isHidden}
+                onClick={() => toggle(category.id)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    toggle(category.id);
+                  }
+                }}
+                className={`cursor-pointer rounded-lg bg-stone-50 px-3 py-2.5 transition-opacity hover:bg-stone-100 ${
+                  isHidden ? "opacity-45" : ""
+                }`}
+              >
+                <div className="flex items-baseline justify-between gap-3 text-sm">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: category.color }} />
+                    {category.id === "uncategorized" ? (
+                      <span className={`truncate font-medium ${isHidden ? "line-through" : ""}`}>{category.name}</span>
+                    ) : (
+                      <Link
+                        href={`/trends/${category.id}?${query}`}
+                        onClick={(event) => event.stopPropagation()}
+                        className={`truncate font-medium hover:underline ${isHidden ? "line-through" : ""}`}
+                      >
+                        {category.name}
+                      </Link>
+                    )}
+                  </span>
+                  <span className="shrink-0 tabular-nums">
+                    <span className="font-semibold">{formatHours(category.total)}</span>
+                    <span className="text-stone-500">
+                      {" "}
+                      · {Math.round(category.share * 100)}%
+                      <span className="hidden sm:inline"> · {formatHours(category.total / dayCount)} a day</span>
+                    </span>
+                  </span>
+                </div>
+                <div className="mt-2 h-1.5 rounded-full bg-stone-200/60">
+                  <div
+                    className="h-full rounded-full"
+                    style={{ width: `${top > 0 ? (category.total / top) * 100 : 0}%`, backgroundColor: category.color }}
+                  />
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+// The box over a hovered or tapped bar: its title, the total, and each category, most first
+function Tooltip({
+  bar,
+  total,
+  categories,
+  show,
+  left,
+  position,
+}: {
+  bar: Bar;
+  total: number;
+  categories: TrendCategory[];
+  show: (value: number) => string;
+  left: boolean;
+  position: number;
+}) {
+  const parts = bar.values
+    .map((value, index) => ({ category: categories[index], value }))
+    .filter((part) => part.value > 0)
+    .sort((a, b) => b.value - a.value);
+  return (
+    <div
+      className="pointer-events-none absolute top-2 z-10 w-max max-w-[14rem] rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs shadow-lg"
+      style={left ? { left: `calc(${position}% + 12px)` } : { right: `calc(${100 - position}% + 12px)` }}
+    >
+      <p className="font-medium text-stone-900">{bar.title}</p>
+      {bar.empty ? (
+        <p className="mt-1 text-stone-500">None yet</p>
+      ) : (
+        <>
+          <p className="mt-1 font-semibold tabular-nums">Total: {show(total)}</p>
+          <ul className="mt-1.5 space-y-0.5 border-t border-stone-100 pt-1.5">
+            {parts.map((part) => (
+              <li key={part.category.id} className="flex items-center justify-between gap-4 tabular-nums">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="size-2 shrink-0 rounded-sm" style={{ backgroundColor: part.category.color }} />
+                  <span className="truncate text-stone-600">{part.category.name}</span>
+                </span>
+                <span className="font-medium">{show(part.value)}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
 }

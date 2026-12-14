@@ -6,14 +6,14 @@ import { formatHours } from "@/lib/hours";
 import { createClient } from "@/lib/supabase/server";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
 import { loadDayGoalRates, loadPlanRates, loadWeekGoals, type GoalRow } from "@/lib/trend-goals";
-import { WEEKDAYS, loadTrends, type TrendCategory, type TrendWeek } from "@/lib/trends";
+import { WEEKDAYS, loadTrends, rangeQuery, type TrendCategory, type TrendWeek } from "@/lib/trends";
 import PatternsCard from "../patterns-card";
 import PlansCard from "../plans-card";
 import RangePicker from "../range-picker";
 
 type CategoryTrendsProps = {
   params: Promise<{ categoryId: string }>;
-  searchParams: Promise<{ range?: string }>;
+  searchParams: Promise<{ range?: string; from?: string; to?: string }>;
 };
 
 // One category up close: four numbers, each week against its goal, how much of its day goals
@@ -29,7 +29,7 @@ export default async function CategoryTrendsPage({ params, searchParams }: Categ
   }
 
   const { categoryId } = await params;
-  const { range } = await searchParams;
+  const { range, from, to } = await searchParams;
 
   let sync: SyncResult | null = null;
   try {
@@ -38,7 +38,7 @@ export default async function CategoryTrendsPage({ params, searchParams }: Categ
     console.error("Sync failed:", error);
   }
 
-  const trends = sync?.status === "ok" ? await loadTrends(sync.timeZone, range) : null;
+  const trends = sync?.status === "ok" ? await loadTrends(sync.timeZone, range, from, to) : null;
   const category = trends?.categories.find((candidate) => candidate.id === categoryId);
 
   // Its week goals, how much of its day goals got done, and how much of its planned time happened
@@ -62,7 +62,7 @@ export default async function CategoryTrendsPage({ params, searchParams }: Categ
       <AppHeader email={user.email} />
 
       <main className="mx-auto max-w-5xl px-6 py-12">
-        <Link href={`/trends${trends ? `?range=${trends.range}` : ""}`} className="text-sm text-stone-500 hover:text-stone-900">
+        <Link href={`/trends${trends ? `?${rangeQuery(trends)}` : ""}`} className="text-sm text-stone-500 hover:text-stone-900">
           &larr; Trends
         </Link>
 
@@ -87,7 +87,18 @@ export default async function CategoryTrendsPage({ params, searchParams }: Categ
                   tracked time
                 </p>
               </div>
-              <RangePicker ranges={trends.ranges} current={trends.range} basePath={`/trends/${category.id}`} />
+            </div>
+            <div className="mt-6">
+              <RangePicker
+                ranges={trends.ranges}
+                current={trends.range}
+                basePath={`/trends/${category.id}`}
+                from={trends.from}
+                to={trends.to}
+                dataStart={trends.dataStart}
+                today={trends.today}
+                periodLabel={trends.periodLabel}
+              />
             </div>
 
             <Stats category={category} weeks={trends.weeks} goalRow={goalRow} />

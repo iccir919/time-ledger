@@ -1,6 +1,6 @@
 import "server-only";
 import { TZDate } from "@date-fns/tz";
-import { addDays, format, startOfYear, subDays } from "date-fns";
+import { addDays, format, subDays } from "date-fns";
 import { createClient } from "@/lib/supabase/server";
 import { clockHours, mergeSameCategory, overlapHours } from "@/lib/clock-time";
 import { hoursWithin } from "@/lib/hours";
@@ -20,8 +20,8 @@ const HOUR = 60 * 60 * 1000;
 
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-// The range choices. A preset only shows once there's enough history to fill it.
-export type RangeKey = "2w" | "4w" | "12w" | "year" | "all";
+// The range choices: the last 7, 30 or 60 days (ending today), or any two dates
+export type RangeKey = "7d" | "30d" | "60d" | "custom";
 
 export type TrendRange = { key: RangeKey; label: string };
 
@@ -70,6 +70,12 @@ export type TrendCategory = {
 export type Trends = {
   ranges: TrendRange[];
   range: RangeKey;
+  // The period's first and last day ("2026-11-15"), for the custom range's date boxes
+  from: string;
+  to: string;
+  // The earliest day there's history for, and today
+  dataStart: string;
+  today: string;
   // Days of history, counting today (the page waits for 14)
   historyDays: number;
   // "Nov 17 to Nov 24"
@@ -95,7 +101,12 @@ function startOfDate(date: string, timeZone: string) {
 // Everything the Trends page shows, for one range: each category's hours by day, by week,
 // by weekday and by hour of the day, plus its weekly average, share and top events.
 // History starts at the first tracked event or goal, so new users don't see empty time.
-export async function loadTrends(timeZone: string, requestedRange?: string): Promise<Trends | null> {
+export async function loadTrends(
+  timeZone: string,
+  requestedRange?: string,
+  requestedFrom?: string,
+  requestedTo?: string
+): Promise<Trends | null> {
   const supabase = await createClient();
   const now = Date.now();
   const today = getWeek(timeZone).today;
@@ -142,46 +153,41 @@ export async function loadTrends(timeZone: string, requestedRange?: string): Pro
   const dataDays =
     Math.round((todayStart.getTime() - startOfDate(dataStart, timeZone).getTime()) / (24 * HOUR)) + 1;
 
-  // The ranges worth offering, sized to the history there is: a preset only once there's more
-  // history than it covers. "All time" names the day it starts ("since Nov 16") and only shows
-  // when it reaches at least a week further back than the longest preset, so two choices never
-  // show nearly the same days. "This year" only when the data starts before this year.
-  const yearStart = format(startOfYear(todayStart), "yyyy-MM-dd");
-  const presets: { key: RangeKey; label: string; days: number }[] = [
-    { key: "2w", label: "2 weeks", days: 14 },
-    { key: "4w", label: "4 weeks", days: 28 },
-    { key: "12w", label: "12 weeks", days: 84 },
+  // The ranges: the last 7, 30 or 60 days, ending today, like the original time tracker; or a
+  // custom range between any two dates (?range=custom&from=2026-11-01&to=2026-11-30). A range
+  // reaching back before history starts begins where history does.
+  const ranges: TrendRange[] = [
+    { key: "7d", label: "Last 7 days" },
+    { key: "30d", label: "Last 30 days" },
+    { key: "60d", label: "Last 60 days" },
+    { key: "custom", label: "Custom range" },
   ];
-  const offered = presets.filter((preset) => dataDays > preset.days);
-  const ranges: TrendRange[] = offered.map(({ key, label }) => ({ key, label }));
-  if (dataStart < yearStart && dataDays > 84) {
-    ranges.push({ key: "year", label: "This year" });
-  }
-  const longest = offered.length > 0 ? offered[offered.length - 1].days : 0;
-  if (offered.length === 0 || dataDays >= longest + 7) {
-    ranges.push({
-      key: "all",
-      label: `All time · since ${format(startOfDate(dataStart, timeZone), "MMM d")}`,
-    });
-  }
-
-  // The range asked for, if it's offered; otherwise 4 weeks, or the longest there is
+  const presetDays: Partial<Record<RangeKey, number>> = { "7d": 7, "30d": 30, "60d": 60 };
+  const isDate = (value?: string) => !!value && /^\d{4}-\d{2}-\d{2}$/.test(value);
   const range: RangeKey =
-    ranges.find((option) => option.key === requestedRange)?.key ??
-    (ranges.some((option) => option.key === "4w") ? "4w" : ranges[ranges.length - 1].key);
-  const presetDays = presets.find((preset) => preset.key === range)?.days;
-  const presetStart = presetDays
-    ? format(subDays(todayStart, presetDays - 1), "yyyy-MM-dd")
-    : range === "year"
-      ? yearStart
-      : dataStart;
-  const periodStart = presetStart < dataStart ? dataStart : presetStart;
+    requestedRange === "custom" && isDate(requestedFrom) && isDate(requestedTo)
+      ? "custom"
+      : requestedRange && requestedRange in presetDays
+        ? (requestedRange as RangeKey)
+        : "30d";
+  let periodStart =
+    range === "custom" ? requestedFrom! : format(subDays(todayStart, presetDays[range]! - 1), "yyyy-MM-dd");
+  let periodEnd = range === "custom" ? requestedTo! : today;
+  if (periodEnd > today) {
+    periodEnd = today;
+  }
+  if (periodStart < dataStart) {
+    periodStart = dataStart;
+  }
+  if (periodStart > periodEnd) {
+    periodStart = periodEnd;
+  }
 
   // The period's days, each with its start and end in the user's time zone
   const days: { date: string; start: Date; end: Date }[] = [];
   for (let day: Date = startOfDate(periodStart, timeZone); ; day = addDays(day, 1)) {
     const date = format(day, "yyyy-MM-dd");
-    if (date > today) {
+    if (date > periodEnd) {
       break;
     }
     days.push({ date, start: day, end: addDays(day, 1) });
@@ -360,6 +366,10 @@ export async function loadTrends(timeZone: string, requestedRange?: string): Pro
   return {
     ranges,
     range,
+    from: days[0].date,
+    to: days[days.length - 1].date,
+    dataStart,
+    today,
     historyDays: dataDays,
     periodLabel: `${dayLabel.format(days[0].start)} to ${dayLabel.format(days[days.length - 1].start)}`,
     days: days.map((day, index) => ({
@@ -372,4 +382,8 @@ export async function loadTrends(timeZone: string, requestedRange?: string): Pro
     weeks,
     categories,
   };
+}
+// The page address's query for a range: "range=30d", or "range=custom&from=...&to=..."
+export function rangeQuery(trends: Pick<Trends, "range" | "from" | "to">) {
+  return trends.range === "custom" ? `range=custom&from=${trends.from}&to=${trends.to}` : `range=${trends.range}`;
 }

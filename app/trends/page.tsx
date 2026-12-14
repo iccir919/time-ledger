@@ -4,17 +4,15 @@ import ReconnectGoogle from "@/components/reconnect-google";
 import { createClient } from "@/lib/supabase/server";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
 import { loadDayGoalRates, loadPlanRates, loadWeekGoals } from "@/lib/trend-goals";
-import { loadTrends } from "@/lib/trends";
-import { loadWeekPlan } from "@/lib/week-plan";
-import CategoriesTable from "./categories-table";
+import { loadTrends, rangeQuery } from "@/lib/trends";
 import PatternsCard from "./patterns-card";
 import PlansCard from "./plans-card";
 import WeekGoalsCard from "./week-goals-card";
 import RangePicker from "./range-picker";
 
 type TrendsPageProps = {
-  // ?range=2w | 4w | 12w | year | all (only ranges with enough history are offered)
-  searchParams: Promise<{ range?: string }>;
+  // ?range=7d | 30d | 60d, or ?range=custom&from=2026-11-01&to=2026-11-30
+  searchParams: Promise<{ range?: string; from?: string; to?: string }>;
 };
 
 // Trends need two weeks of history before the charts mean anything
@@ -38,12 +36,9 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
     console.error("Sync failed:", error);
   }
 
-  const { range } = await searchParams;
-  // The range's history, and this week's done time (for the table's This week)
-  const [trends, plan] =
-    sync?.status === "ok"
-      ? await Promise.all([loadTrends(sync.timeZone, range), loadWeekPlan(user.id, sync.timeZone)])
-      : [null, null];
+  const { range, from, to } = await searchParams;
+  // The range's history
+  const trends = sync?.status === "ok" ? await loadTrends(sync.timeZone, range, from, to) : null;
   // Day goals done, planned blocks that happened, and week goals met, over the same weeks
   const [planRates, goalRows, dayGoals] =
     sync?.status === "ok" && trends
@@ -59,15 +54,22 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
       <AppHeader email={user.email} />
 
       <main className="mx-auto max-w-5xl px-6 py-12">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Trends</h1>
-            <p className="mt-2 text-stone-600">Where your time goes, and when.</p>
+        <h1 className="text-2xl font-semibold tracking-tight">Trends</h1>
+        <p className="mt-2 text-stone-600">Where your time goes, and when.</p>
+        {trends && trends.historyDays >= MIN_HISTORY_DAYS && (
+          <div className="mt-6">
+            <RangePicker
+              ranges={trends.ranges}
+              current={trends.range}
+              basePath="/trends"
+              from={trends.from}
+              to={trends.to}
+              dataStart={trends.dataStart}
+              today={trends.today}
+              periodLabel={trends.periodLabel}
+            />
           </div>
-          {trends && trends.historyDays >= MIN_HISTORY_DAYS && (
-            <RangePicker ranges={trends.ranges} current={trends.range} basePath="/trends" />
-          )}
-        </div>
+        )}
 
         {sync === null && (
           <p className="mt-10 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
@@ -92,17 +94,17 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
           </p>
         )}
 
-        {trends && plan && trends.categories.length > 0 && trends.historyDays >= MIN_HISTORY_DAYS && (
+        {trends && trends.categories.length > 0 && trends.historyDays >= MIN_HISTORY_DAYS && (
           <>
             <PatternsCard
               periodLabel={trends.periodLabel}
               days={trends.days}
               weeks={trends.weeks}
               categories={trends.categories}
+              breakdownQuery={rangeQuery(trends)}
             />
             {goalRows.length > 0 && <WeekGoalsCard rows={goalRows} weeks={trends.weeks} />}
             <PlansCard weeks={trends.weeks} dayGoals={dayGoals} rates={planRates} />
-            <CategoriesTable categories={trends.categories} range={trends.range} thisWeekDone={plan.doneByCategory} />
           </>
         )}
       </main>
