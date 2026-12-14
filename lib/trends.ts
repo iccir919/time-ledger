@@ -21,7 +21,7 @@ const HOUR = 60 * 60 * 1000;
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 // The range choices. A preset only shows once there's enough history to fill it.
-export type RangeKey = "4w" | "12w" | "year" | "all";
+export type RangeKey = "2w" | "4w" | "12w" | "year" | "all";
 
 export type TrendRange = { key: RangeKey; label: string };
 
@@ -92,17 +92,6 @@ function startOfDate(date: string, timeZone: string) {
   return new TZDate(year, month - 1, day, timeZone);
 }
 
-// "3 days", "2 weeks", "5 months": how much history there is
-function spanLabel(days: number) {
-  if (days < 14) {
-    return days === 1 ? "1 day" : `${days} days`;
-  }
-  if (days < 60) {
-    return `${Math.round(days / 7)} weeks`;
-  }
-  return `${Math.round(days / 30)} months`;
-}
-
 // Everything the Trends page shows, for one range: each category's hours by day, by week,
 // by weekday and by hour of the day, plus its weekly average, share and top events.
 // History starts at the first tracked event or goal, so new users don't see empty time.
@@ -154,34 +143,38 @@ export async function loadTrends(timeZone: string, requestedRange?: string): Pro
     Math.round((todayStart.getTime() - startOfDate(dataStart, timeZone).getTime()) / (24 * HOUR)) + 1;
 
   // The ranges worth offering, sized to the history there is: a preset only once there's more
-  // history than it covers (so it shows something "All time" doesn't). Nothing shorter than
-  // 4 weeks: under 2 weeks the charts have nothing to compare, so the page says so instead.
-  // "This year" only when the data starts before this year.
+  // history than it covers. "All time" names the day it starts ("since Nov 16") and only shows
+  // when it reaches at least a week further back than the longest preset, so two choices never
+  // show nearly the same days. "This year" only when the data starts before this year.
   const yearStart = format(startOfYear(todayStart), "yyyy-MM-dd");
-  const ranges: TrendRange[] = [];
-  if (dataDays > 28) {
-    ranges.push({ key: "4w", label: "4 weeks" });
-  }
-  if (dataDays > 84) {
-    ranges.push({ key: "12w", label: "12 weeks" });
-  }
+  const presets: { key: RangeKey; label: string; days: number }[] = [
+    { key: "2w", label: "2 weeks", days: 14 },
+    { key: "4w", label: "4 weeks", days: 28 },
+    { key: "12w", label: "12 weeks", days: 84 },
+  ];
+  const offered = presets.filter((preset) => dataDays > preset.days);
+  const ranges: TrendRange[] = offered.map(({ key, label }) => ({ key, label }));
   if (dataStart < yearStart && dataDays > 84) {
     ranges.push({ key: "year", label: "This year" });
   }
-  ranges.push({ key: "all", label: `All time · ${spanLabel(dataDays)}` });
+  const longest = offered.length > 0 ? offered[offered.length - 1].days : 0;
+  if (offered.length === 0 || dataDays >= longest + 7) {
+    ranges.push({
+      key: "all",
+      label: `All time · since ${format(startOfDate(dataStart, timeZone), "MMM d")}`,
+    });
+  }
 
-  // The range asked for, if it's offered; otherwise 4 weeks once there's more than that, or all of it
-  const range =
+  // The range asked for, if it's offered; otherwise 4 weeks, or the longest there is
+  const range: RangeKey =
     ranges.find((option) => option.key === requestedRange)?.key ??
-    (ranges.some((option) => option.key === "4w") ? "4w" : "all");
-  const presetStart =
-    range === "4w"
-      ? format(subDays(todayStart, 27), "yyyy-MM-dd")
-      : range === "12w"
-        ? format(subDays(todayStart, 83), "yyyy-MM-dd")
-        : range === "year"
-          ? yearStart
-          : dataStart;
+    (ranges.some((option) => option.key === "4w") ? "4w" : ranges[ranges.length - 1].key);
+  const presetDays = presets.find((preset) => preset.key === range)?.days;
+  const presetStart = presetDays
+    ? format(subDays(todayStart, presetDays - 1), "yyyy-MM-dd")
+    : range === "year"
+      ? yearStart
+      : dataStart;
   const periodStart = presetStart < dataStart ? dataStart : presetStart;
 
   // The period's days, each with its start and end in the user's time zone

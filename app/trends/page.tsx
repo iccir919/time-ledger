@@ -3,7 +3,7 @@ import AppHeader from "@/components/app-header";
 import ReconnectGoogle from "@/components/reconnect-google";
 import { createClient } from "@/lib/supabase/server";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
-import { loadPlanRates, loadWeekGoals } from "@/lib/trend-goals";
+import { loadDayGoalRates, loadPlanRates, loadWeekGoals } from "@/lib/trend-goals";
 import { loadTrends } from "@/lib/trends";
 import { loadWeekPlan } from "@/lib/week-plan";
 import CategoriesTable from "./categories-table";
@@ -13,7 +13,7 @@ import WeekGoalsCard from "./week-goals-card";
 import RangePicker from "./range-picker";
 
 type TrendsPageProps = {
-  // ?range=4w | 12w | year | all (only ranges with enough history are offered)
+  // ?range=2w | 4w | 12w | year | all (only ranges with enough history are offered)
   searchParams: Promise<{ range?: string }>;
 };
 
@@ -44,11 +44,15 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
     sync?.status === "ok"
       ? await Promise.all([loadTrends(sync.timeZone, range), loadWeekPlan(user.id, sync.timeZone)])
       : [null, null];
-  // Planned blocks that happened, and week goals met, over the same weeks
-  const [planRates, goalRows] =
+  // Day goals done, planned blocks that happened, and week goals met, over the same weeks
+  const [planRates, goalRows, dayGoals] =
     sync?.status === "ok" && trends
-      ? await Promise.all([loadPlanRates(sync.timeZone, trends.weeks), loadWeekGoals(trends.weeks, trends.categories)])
-      : [null, []];
+      ? await Promise.all([
+          loadPlanRates(sync.timeZone, trends.weeks),
+          loadWeekGoals(trends.weeks, trends.categories),
+          loadDayGoalRates(trends.weeks, trends.days, trends.categories),
+        ])
+      : [null, [], []];
 
   return (
     <div className="min-h-screen">
@@ -97,7 +101,7 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
               categories={trends.categories}
             />
             {goalRows.length > 0 && <WeekGoalsCard rows={goalRows} weeks={trends.weeks} />}
-            {planRates && <PlansCard rates={planRates} />}
+            <PlansCard weeks={trends.weeks} dayGoals={dayGoals} rates={planRates} />
             <CategoriesTable categories={trends.categories} range={trends.range} thisWeekDone={plan.doneByCategory} />
           </>
         )}

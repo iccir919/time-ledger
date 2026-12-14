@@ -6,15 +6,19 @@ import { formatHours } from "@/lib/hours";
 import { niceScale, pickLabels } from "@/lib/chart-scale";
 import type { TrendCategory, TrendDay, TrendWeek } from "@/lib/trends";
 
-type View = "days" | "weeks" | "months" | "weekdays" | "hours";
+type View = "time" | "weekdays" | "hours";
 
+// Three tabs, so they fit on a phone without scrolling. "Over time" picks days, weeks or months
+// by itself from how long the range is.
 const VIEWS: { key: View; label: string }[] = [
-  { key: "days", label: "Days" },
-  { key: "weeks", label: "Weeks" },
-  { key: "months", label: "Months" },
-  { key: "weekdays", label: "Weekdays" },
-  { key: "hours", label: "Hours" },
+  { key: "time", label: "Over time" },
+  { key: "weekdays", label: "By weekday" },
+  { key: "hours", label: "By hour" },
 ];
+
+// Up to about a month shows each day; up to about four months, each week; longer, each month
+type Step = "days" | "weeks" | "months";
+const stepFor = (dayCount: number): Step => (dayCount <= 31 ? "days" : dayCount <= 120 ? "weeks" : "months");
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -50,12 +54,13 @@ type Bar = {
   empty?: boolean;
 };
 
-// One card, five ways to look at the same done time: each day, week and month, the average
-// weekday, and the average day hour by hour. Every view is stacked bars by category color,
+// One card, three ways to look at the same done time: over time (each day, week or month, by
+// the range's length), the average weekday, and the average day hour by hour. Every view is stacked bars by category color,
 // with an axis. Tapping a category in the legend hides it (tap again to bring it back), so any
 // few can be compared; each category's own page is for looking at one alone.
 export default function PatternsCard({ periodLabel, days, weeks, categories }: PatternsCardProps) {
-  const [view, setView] = useState<View>("days");
+  const [view, setView] = useState<View>("time");
+  const step = stepFor(days.length);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const shown = categories.filter((category) => !hidden.has(category.id));
   // Hide or bring back one category; the last one shown stays, so the chart is never empty
@@ -70,9 +75,7 @@ export default function PatternsCard({ periodLabel, days, weeks, categories }: P
   };
 
   const subtitles: Record<View, string> = {
-    days: `Hours each day, ${periodLabel}`,
-    weeks: `Hours each week, ${periodLabel}`,
-    months: `Hours each month, ${periodLabel}`,
+    time: `Hours each ${step === "days" ? "day" : step === "weeks" ? "week" : "month"}, ${periodLabel}`,
     weekdays: `Average hours on each weekday, ${periodLabel}`,
     hours: `Minutes in each hour of an average day, ${periodLabel}`,
   };
@@ -84,7 +87,7 @@ export default function PatternsCard({ periodLabel, days, weeks, categories }: P
           <h2 className="font-semibold">Patterns</h2>
           <p className="mt-0.5 text-sm text-stone-500">{subtitles[view]}</p>
         </div>
-        <div className="flex max-w-full overflow-x-auto rounded-full bg-stone-100 p-1" role="tablist" aria-label="Patterns view">
+        <div className="flex max-w-full rounded-full bg-stone-100 p-1" role="tablist" aria-label="Patterns view">
           {VIEWS.map((option) => (
             <button
               key={option.key}
@@ -139,9 +142,9 @@ export default function PatternsCard({ periodLabel, days, weeks, categories }: P
       )}
 
       <div className="mt-4">
-        {view === "days" && <DaysView days={days} shown={shown} />}
-        {view === "weeks" && <WeeksView weeks={weeks} shown={shown} />}
-        {view === "months" && <MonthsView days={days} shown={shown} />}
+        {view === "time" && step === "days" && <DaysView days={days} shown={shown} />}
+        {view === "time" && step === "weeks" && <WeeksView weeks={weeks} shown={shown} />}
+        {view === "time" && step === "months" && <MonthsView days={days} shown={shown} />}
         {view === "weekdays" && <WeekdaysView shown={shown} />}
         {view === "hours" && <HoursView shown={shown} />}
       </div>

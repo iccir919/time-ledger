@@ -3,11 +3,11 @@ import { directionOf, type GoalDirection } from "@/lib/goals";
 import { nameKey } from "@/lib/plan-blocks";
 import { coverage, spanHours, type Span } from "@/lib/plan-coverage";
 import { createClient } from "@/lib/supabase/server";
-import type { TrendCategory, TrendWeek } from "@/lib/trends";
+import type { TrendCategory, TrendDay, TrendWeek } from "@/lib/trends";
 import { getWeek } from "@/lib/week";
 
-// Trends' two "did it happen" cards: how much planned time happened, and which weeks met
-// their goals. Both use the weeks of the chosen range.
+// Trends' "did it happen" cards: how much of the day goals and planned time happened, and
+// which weeks met their goals. All use the weeks of the chosen range.
 
 export type PlanWeek = {
   weekStart: string;
@@ -164,6 +164,60 @@ export async function loadPlanRates(
       .sort((a, b) => b.happened + b.missed - (a.happened + a.missed)),
     waiting,
   };
+}
+
+// Day goals, week by week: the hours set as day goals on finished days, and how much of that
+// got done. A day counts up to its goal, so going over one day doesn't make up for another.
+// Only Goal categories count (a day limit isn't something to get done). Today isn't counted
+// until it's over. With categoryId, only that category.
+export type DayGoalWeek = { weekStart: string; set: number; done: number };
+
+export async function loadDayGoalRates(
+  weeks: TrendWeek[],
+  days: TrendDay[],
+  categories: TrendCategory[],
+  categoryId?: string
+): Promise<DayGoalWeek[]> {
+  if (days.length === 0) {
+    return [];
+  }
+  const supabase = await createClient();
+  const today = days.find((day) => day.isToday)?.date ?? days[days.length - 1].date;
+  const [plansResult, kindsResult] = await Promise.all([
+    supabase
+      .from("daily_plans")
+      .select("category_id, plan_date, planned_hours")
+      .gte("plan_date", days[0].date)
+      .lt("plan_date", today),
+    supabase.from("categories").select("id, kind"),
+  ]);
+  if (plansResult.error || kindsResult.error) {
+    console.error("Could not load day goals for Trends:", plansResult.error ?? kindsResult.error);
+    return [];
+  }
+
+  const goalIds = new Set(kindsResult.data.filter((row) => row.kind === "goal").map((row) => row.id));
+  const dayIndex = new Map(days.map((day, index) => [day.date, index]));
+  const byWeek = new Map(weeks.map((week) => [week.weekStart, { weekStart: week.weekStart, set: 0, done: 0 }]));
+  // The week a day is in: the last week that starts on or before it
+  const weekOf = (date: string) => [...weeks].reverse().find((week) => week.weekStart <= date)?.weekStart;
+
+  for (const plan of plansResult.data) {
+    const goal = Number(plan.planned_hours);
+    if (goal <= 0 || !goalIds.has(plan.category_id) || (categoryId && plan.category_id !== categoryId)) {
+      continue;
+    }
+    const index = dayIndex.get(plan.plan_date);
+    const weekStart = weekOf(plan.plan_date);
+    const week = weekStart ? byWeek.get(weekStart) : undefined;
+    if (index === undefined || !week) {
+      continue;
+    }
+    const done = categories.find((category) => category.id === plan.category_id)?.dayHours[index] ?? 0;
+    week.set += goal;
+    week.done += Math.min(done, goal);
+  }
+  return weeks.map((week) => byWeek.get(week.weekStart)!);
 }
 
 export type GoalTile = {

@@ -5,8 +5,8 @@ import ReconnectGoogle from "@/components/reconnect-google";
 import { formatHours } from "@/lib/hours";
 import { createClient } from "@/lib/supabase/server";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
-import { loadPlanRates } from "@/lib/trend-goals";
-import { loadTrends, type TrendCategory } from "@/lib/trends";
+import { loadDayGoalRates, loadPlanRates, loadWeekGoals, type GoalRow } from "@/lib/trend-goals";
+import { WEEKDAYS, loadTrends, type TrendCategory, type TrendWeek } from "@/lib/trends";
 import PatternsCard from "../patterns-card";
 import PlansCard from "../plans-card";
 import RangePicker from "../range-picker";
@@ -16,8 +16,8 @@ type CategoryTrendsProps = {
   searchParams: Promise<{ range?: string }>;
 };
 
-// One category up close: the same Patterns card as Trends, for just this category, how much of
-// its planned time happened, and its top events
+// One category up close: four numbers, each week against its goal, how much of its day goals
+// and planned blocks got done, when the time happens, and what it was spent on
 export default async function CategoryTrendsPage({ params, searchParams }: CategoryTrendsProps) {
   const supabase = await createClient();
   const {
@@ -41,10 +41,16 @@ export default async function CategoryTrendsPage({ params, searchParams }: Categ
   const trends = sync?.status === "ok" ? await loadTrends(sync.timeZone, range) : null;
   const category = trends?.categories.find((candidate) => candidate.id === categoryId);
 
-  // How much of this category's planned time happened (none until there are two weeks of answers)
-  const planRates =
-    sync?.status === "ok" && trends && category ? await loadPlanRates(sync.timeZone, trends.weeks, category.id) : null;
-  const showPlans = planRates && planRates.weeks.some((week) => week.happened + week.missed > 0);
+  // Its week goals, how much of its day goals got done, and how much of its planned time happened
+  const [planRates, goalRows, dayGoals] =
+    sync?.status === "ok" && trends && category
+      ? await Promise.all([
+          loadPlanRates(sync.timeZone, trends.weeks, category.id),
+          loadWeekGoals(trends.weeks, trends.categories),
+          loadDayGoalRates(trends.weeks, trends.days, trends.categories, category.id),
+        ])
+      : [null, [], []];
+  const goalRow = goalRows.find((row) => row.id === categoryId) ?? null;
 
   // Synced fine but this category has no time in this range (or doesn't exist)
   if (sync?.status === "ok" && !category) {
@@ -77,20 +83,22 @@ export default async function CategoryTrendsPage({ params, searchParams }: Categ
                   {category.name}
                 </h1>
                 <p className="mt-2 text-stone-600">
-                  {formatHours(category.total)} from {trends.periodLabel}, {formatHours(category.weeklyAverage)} in an
-                  average week ({Math.round(category.share * 100)}% of your tracked time).
+                  {formatHours(category.total)} from {trends.periodLabel}, {Math.round(category.share * 100)}% of your
+                  tracked time
                 </p>
               </div>
               <RangePicker ranges={trends.ranges} current={trends.range} basePath={`/trends/${category.id}`} />
             </div>
 
+            <Stats category={category} weeks={trends.weeks} goalRow={goalRow} />
+            <WeekGoals category={category} weeks={trends.weeks} goalRow={goalRow} />
+            <PlansCard weeks={trends.weeks} dayGoals={dayGoals} rates={planRates} category={category} />
             <PatternsCard
               periodLabel={trends.periodLabel}
               days={trends.days}
               weeks={trends.weeks}
               categories={[category]}
             />
-            {showPlans && <PlansCard rates={planRates} category={category} />}
             <TopEvents category={category} />
           </>
         )}
@@ -99,12 +107,121 @@ export default async function CategoryTrendsPage({ params, searchParams }: Categ
   );
 }
 
+// Four numbers up top: this week so far, an average week, week goals met, the busiest weekday
+function Stats({ category, weeks, goalRow }: { category: TrendCategory; weeks: TrendWeek[]; goalRow: GoalRow | null }) {
+  const current = weeks.findIndex((week) => week.isCurrent);
+  const thisWeek = current >= 0 ? category.weekHours[current] : null;
+  const busiest = category.weekdayAverage.reduce<number | null>(
+    (best, value, index) => (value !== null && (best === null || value > (category.weekdayAverage[best] ?? 0)) ? index : best),
+    null
+  );
+  const isLimit = goalRow?.latest.direction === "at_most";
+  const stats = [
+    { value: thisWeek === null ? "–" : formatHours(thisWeek), label: "this week so far" },
+    { value: formatHours(category.weeklyAverage), label: "a week on average" },
+    {
+      value: goalRow && goalRow.finished > 0 ? `${goalRow.met} of ${goalRow.finished}` : "–",
+      label: isLimit ? "weeks within the limit" : "week goals met",
+    },
+    {
+      value: busiest === null || (category.weekdayAverage[busiest] ?? 0) < 0.005 ? "–" : WEEKDAYS[busiest],
+      label: "busiest weekday",
+    },
+  ];
+  return (
+    <section className="mt-6 grid grid-cols-2 gap-4 rounded-xl border border-stone-200 bg-white p-5 sm:grid-cols-4">
+      {stats.map((stat) => (
+        <div key={stat.label}>
+          <p className="text-xl font-semibold tabular-nums">{stat.value}</p>
+          <p className="mt-0.5 text-xs text-stone-500">{stat.label}</p>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+// How many weeks the week chart shows at most (the latest)
+const MAX_GOAL_WEEKS = 12;
+
+// Each week against its own goal, as a glass: the goal is an outlined column at its height, and
+// the hours done fill it from the bottom. A full glass is a met goal; past a goal, the fill
+// rises above the glass. For a limit, the part past it is striped. A week with no goal is just
+// its hours, with a dashed outline. Labels read "28.25h / 30h".
+function WeekGoals({ category, weeks, goalRow }: { category: TrendCategory; weeks: TrendWeek[]; goalRow: GoalRow | null }) {
+  const start = Math.max(0, weeks.length - MAX_GOAL_WEEKS);
+  const columns = weeks.slice(start).map((week, offset) => {
+    const tile = goalRow?.tiles[start + offset] ?? null;
+    return { week, done: category.weekHours[start + offset] ?? 0, tile };
+  });
+  const top = Math.max(0.25, ...columns.map((column) => Math.max(column.done, column.tile?.goal ?? 0)));
+  const HEIGHT = 140;
+  const px = (hours: number) => (hours / top) * HEIGHT;
+
+  return (
+    <section className="mt-6 rounded-xl border border-stone-200 bg-white p-5">
+      <h2 className="font-semibold">Each week vs its goal</h2>
+      <p className="mt-0.5 text-sm text-stone-500">
+        The outline is that week&apos;s {goalRow?.latest.direction === "at_most" ? "limit" : "goal"}; the fill is the hours done
+      </p>
+      <div className="mt-4 flex items-end gap-2 sm:gap-3" style={{ height: HEIGHT + 4 }}>
+        {columns.map(({ week, done, tile }) => {
+          const goal = tile?.goal ?? null;
+          const isLimit = tile?.direction === "at_most";
+          const inside = goal === null ? done : Math.min(done, goal);
+          const above = goal === null ? 0 : Math.max(0, done - goal);
+          return (
+            <div
+              key={week.weekStart}
+              className="flex min-w-0 flex-1 flex-col justify-end"
+              style={{ height: HEIGHT + 4, opacity: week.isCurrent ? 0.6 : 1 }}
+              title={`${week.label}: ${formatHours(done)} done${goal === null ? "" : ` of ${formatHours(goal)}`}`}
+            >
+              {above > 0.005 && (
+                <div
+                  className="rounded-t-[4px]"
+                  style={{
+                    height: px(above),
+                    backgroundColor: isLimit ? undefined : category.color,
+                    backgroundImage: isLimit
+                      ? `repeating-linear-gradient(135deg, ${category.color} 0 4px, ${category.color}55 4px 8px)`
+                      : undefined,
+                  }}
+                />
+              )}
+              <div
+                className={`box-border flex flex-col justify-end overflow-hidden ${above > 0.005 ? "rounded-b-[5px]" : "rounded-[5px]"}`}
+                style={{
+                  height: Math.max(px(goal ?? done), 2),
+                  border: goal === null ? "1.5px dashed #d6d3d1" : `1.5px solid ${category.color}`,
+                }}
+              >
+                <div style={{ height: goal === null ? "100%" : `${(inside / (goal || 1)) * 100}%`, backgroundColor: category.color }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <div className="mt-2 flex gap-2 sm:gap-3">
+        {columns.map(({ week, done, tile }) => (
+          <div key={week.weekStart} className="min-w-0 flex-1 text-center text-[11px] leading-tight text-stone-500">
+            <span className="block truncate tabular-nums text-stone-700">
+              {formatHours(done)}
+              {tile ? ` / ${formatHours(tile.goal)}` : ""}
+            </span>
+            <span className="block truncate">{week.isCurrent ? "This week" : week.label}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function TopEvents({ category }: { category: TrendCategory }) {
   const topHours = category.topTitles[0]?.hours ?? 0;
 
   return (
     <section className="mt-6 rounded-xl border border-stone-200 bg-white p-5">
-      <h2 className="font-semibold">Top events</h2>
+      <h2 className="font-semibold">What it&apos;s spent on</h2>
       {category.topTitles.length === 0 ? (
         <p className="mt-4 text-sm text-stone-500">No tracked events yet.</p>
       ) : (
