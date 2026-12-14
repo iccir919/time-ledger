@@ -89,6 +89,20 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
     return { waiting, scheduled, ahead: waiting + scheduled, dayGoals: dayGoalsByCategory.get(categoryId) ?? 0 };
   };
 
+  // The week's total for a category, the same as the Week grid's: a past day counts what was
+  // done; today and later count the bigger of the day goal and the day's calendar time (done,
+  // to confirm and planned). So day goals you've set count toward the week goal.
+  const weekTotalOf = (categoryId: string) =>
+    week.days.reduce((sum, day) => {
+      const key = `${categoryId}:${day.date}`;
+      const done = actual[key] ?? 0;
+      if (day.date < week.today) {
+        return sum + done;
+      }
+      const calendarHours = done + (calendarTime.toConfirm[key] ?? 0) + (calendarTime.planned[key] ?? 0);
+      return sum + Math.max(typed[key] ?? 0, calendarHours);
+    }, 0);
+
   // This week's goals, in category order: goals first, then limits
   const goalRows = (goalsResult.data ?? [])
     .map((row) => {
@@ -104,6 +118,7 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
         isLimit: direction === "at_most",
         done: doneByCategory.get(category.id) ?? 0,
         ...calendarOf(category.id),
+        weekTotal: weekTotalOf(category.id),
         order: categories.indexOf(category),
       };
     })
@@ -126,9 +141,15 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
       unset: kindOf(category.kind) !== "track",
       done: doneByCategory.get(category.id) ?? 0,
       ...calendarOf(category.id),
+      weekTotal: weekTotalOf(category.id),
     }))
-    .filter((row) => row.done > 0.005 || row.ahead > 0.005);
-  const noGoalScale = Math.max(0, ...noGoalRows.map((row) => row.done + row.ahead));
+    .filter((row) => row.done > 0.005 || row.weekTotal > 0.005);
+  const noGoalScale = Math.max(0, ...noGoalRows.map((row) => row.weekTotal));
+  // Goals and Limits with no week goal set this week stay apart from Tracking only categories
+  const noGoalGroups = [
+    { title: "No week goal set", rows: noGoalRows.filter((row) => row.unset) },
+    { title: "Tracking only", rows: noGoalRows.filter((row) => !row.unset) },
+  ].filter((group) => group.rows.length > 0);
 
   // The week's real hours, with overlapping events counted once
   const weekDone = clockHours(
@@ -282,7 +303,7 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
   // Needs attention: only things you can act on
   const weekStillOpen = week.days[week.days.length - 1].date >= week.today;
   const shortGoals = weekStillOpen
-    ? goalRows.filter((row) => !row.isLimit && row.done + row.ahead < row.goal - 0.005)
+    ? goalRows.filter((row) => !row.isLimit && row.weekTotal < row.goal - 0.005)
     : [];
   const noTrackedCalendars = !setupShowing && (trackedResult.count ?? 0) === 0;
   const uncategorizedCount = events.filter((event) => !event.category_id).length;
@@ -414,8 +435,8 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                 <li key={row.id} className="flex items-center gap-2.5">
                   <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
                   <span className="min-w-0 flex-1">
-                    {row.name} <span className="text-stone-400">·</span> {formatHours(row.done + row.ahead)} done + planned{" "}
-                    <span className="text-stone-500">· {formatHours(row.goal)} week goal</span>
+                    {row.name} <span className="text-stone-400">·</span> {formatHours(row.weekTotal)}{" "}
+                    <span className="text-stone-500">of {formatHours(row.goal)} week goal</span>
                   </span>
                   <Link href="/budget?view=week" className={linkClass}>
                     Open Week
@@ -506,20 +527,20 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                   <h3 className="text-xs font-medium text-stone-500">{group.title}</h3>
                   <ul className="mt-3 space-y-4">
                     {group.rows.map((row) => {
-                      // Where the week lands if the plan happens (done + plan), then the goal or limit.
-                      // A limit already past shows how far over instead.
-                      const total = row.done + row.ahead;
+                      // The same numbers as the Week grid: the week's total (done + day goals and
+                      // calendar time ahead) against the goal, then done + what's ahead. A limit
+                      // already past shows how far over instead.
+                      const ahead = Math.max(0, row.weekTotal - row.done);
                       const over = row.isLimit ? row.done - row.goal : 0;
                       const headline =
                         over > 0.005
                           ? `${formatHours(over)} over`
-                          : row.ahead > 0.005
-                            ? `Done + planned: ${formatHours(total)}`
-                            : `${formatHours(row.done)} done`;
+                          : `${formatHours(row.weekTotal)} of ${formatHours(row.goal)}`;
                       const note = [
-                        `${row.isLimit ? "limit" : "week goal"} ${formatHours(row.goal)}`,
-                        !row.isLimit && row.dayGoals > 0.005 ? `daily goals total ${formatHours(row.dayGoals)}` : null,
-                        over > 0.005 || row.ahead > 0.005 ? `${formatHours(row.done)} done` : null,
+                        row.isLimit ? `week limit ${formatHours(row.goal)}` : null,
+                        ahead > 0.005
+                          ? `${formatHours(row.done)} done + ${formatHours(ahead)} ahead`
+                          : `${formatHours(row.done)} done`,
                       ]
                         .filter(Boolean)
                         .join(" · ");
@@ -540,9 +561,8 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                             headroom
                             color={row.color}
                             done={row.done}
-                            toConfirm={row.isLimit ? 0 : row.waiting}
-                            ahead={row.isLimit ? 0 : row.scheduled}
-                            scheduled={row.isLimit ? 0 : row.scheduled}
+                            ahead={row.isLimit ? 0 : Math.max(0, row.weekTotal - row.done)}
+                            scheduled={row.isLimit ? 0 : Math.max(0, row.weekTotal - row.done)}
                             target={row.goal}
                             isLimit={row.isLimit}
                           />
@@ -554,52 +574,44 @@ export default async function Overview({ userId, timeZone, week, setupShowing = 
                 </div>
               ))}
 
-              {/* Tracking only: their hours, on a shared scale, with no goal tick */}
-              {noGoalRows.length > 0 && (
-                <div className="mt-5">
-                  <h3 className="text-xs font-medium text-stone-500">Tracking only</h3>
+              {/* Goals and Limits with no week goal set, then Tracking only: their week totals on a
+                  shared scale, with no goal tick */}
+              {noGoalGroups.map((group) => (
+                <div key={group.title} className="mt-5">
+                  <h3 className="text-xs font-medium text-stone-500">{group.title}</h3>
                   <ul className="mt-3 space-y-4">
-                    {noGoalRows.map((row) => (
-                      <li key={row.id} className="text-sm">
-                        <div className="flex items-baseline justify-between gap-3">
-                          <span className="flex min-w-0 items-center gap-2 font-medium">
-                            <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
-                            <span className="truncate">{row.name}</span>
-                            {row.unset && <span className="shrink-0 text-xs font-normal text-stone-500">no hours set</span>}
-                          </span>
-                          <span className="shrink-0 font-medium tabular-nums">
-                            {row.ahead > 0.005
-                              ? `Done + planned: ${formatHours(row.done + row.ahead)}`
+                    {group.rows.map((row) => {
+                      const ahead = Math.max(0, row.weekTotal - row.done);
+                      return (
+                        <li key={row.id} className="text-sm">
+                          <div className="flex items-baseline justify-between gap-3">
+                            <span className="flex min-w-0 items-center gap-2 font-medium">
+                              <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: row.color }} />
+                              <span className="truncate">{row.name}</span>
+                            </span>
+                            <span className="shrink-0 font-medium tabular-nums">{formatHours(row.weekTotal)}</span>
+                          </div>
+                          <div
+                            className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-stone-100"
+                            role="img"
+                            aria-label={`${formatHours(row.done)} done${
+                              ahead > 0.005 ? `, ${formatHours(ahead)} ahead` : ""
+                            }, no goal`}
+                          >
+                            <div style={{ width: `${(row.done / noGoalScale) * 100}%`, backgroundColor: row.color }} />
+                            <div style={{ width: `${(ahead / noGoalScale) * 100}%`, ...calendarStyle(row.color) }} />
+                          </div>
+                          <p className="mt-1.5 text-xs tabular-nums text-stone-500">
+                            {ahead > 0.005
+                              ? `${formatHours(row.done)} done + ${formatHours(ahead)} ahead`
                               : `${formatHours(row.done)} done`}
-                          </span>
-                        </div>
-                        <div
-                          className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-stone-100"
-                          role="img"
-                          aria-label={`${formatHours(row.done)} done${
-                            row.ahead > 0.005 ? `, ${formatHours(row.ahead)} planned` : ""
-                          }, no goal`}
-                        >
-                          <div style={{ width: `${(row.done / noGoalScale) * 100}%`, backgroundColor: row.color }} />
-                          {row.waiting > 0.005 && (
-                            <div
-                              style={{
-                                width: `${(row.waiting / noGoalScale) * 100}%`,
-                                border: `1.5px dashed ${row.color}`,
-                                boxSizing: "border-box",
-                              }}
-                            />
-                          )}
-                          <div style={{ width: `${(row.scheduled / noGoalScale) * 100}%`, ...calendarStyle(row.color) }} />
-                        </div>
-                        {row.ahead > 0.005 && (
-                          <p className="mt-1.5 text-xs tabular-nums text-stone-500">{formatHours(row.done)} done</p>
-                        )}
-                      </li>
-                    ))}
+                          </p>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </div>
-              )}
+              ))}
             </>
           )}
         </section>
