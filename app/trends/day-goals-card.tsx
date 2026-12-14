@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { formatHours } from "@/lib/hours";
-import type { DayGoalStat } from "@/lib/trend-goals";
+import type { DayGoalStat, DayStatus } from "@/lib/trend-goals";
 import type { TrendWeek } from "@/lib/trends";
 
 type CategoryInfo = { id: string; name: string; color: string };
@@ -10,12 +10,13 @@ type CategoryInfo = { id: string; name: string; color: string };
 // Rows shown on a category's page, newest week first
 const MAX_WEEK_ROWS = 8;
 
-// "Day goals": how many day goals were met, in days and hours.
+// "Day goals": a dot for each day of the week (met, partly, missed, or no goal), with the days
+// met and hours on the right. A day is met when its hours reach its day goal; hours count each
+// day up to its goal. Only finished days count.
 // - On Trends: one week at a time (the latest finished week to start, with arrows to move),
-//   a row per category, and a total
+//   a row per category
 // - On a category's page (category given): a row per week, newest first
-// A day is met when its hours reach its day goal; hours count each day up to its goal.
-// Only finished days count. Hidden when there are no day goals in the range.
+// Hidden when there are no day goals in the range.
 export default function DayGoalsCard({
   stats,
   weeks,
@@ -48,26 +49,23 @@ export default function DayGoalsCard({
       </p>
     </>
   );
-  const daysCell = (stat: Pick<DayGoalStat, "days" | "daysMet">) => (
-    <span className="font-semibold">
-      {stat.daysMet} of {stat.days}
-    </span>
-  );
-  const hoursCell = (stat: Pick<DayGoalStat, "set" | "done">) => (
-    <span className="text-stone-600">
-      {formatHours(stat.done).replace(/h$/, "")} of {formatHours(stat.set)}
-    </span>
-  );
-  const head = (first: string) => (
-    <thead>
-      <tr className="text-xs text-stone-500">
-        <th className="py-1.5 pr-2 text-left font-normal">
-          <span className="sr-only">{first}</span>
-        </th>
-        <th className="py-1.5 pl-2 text-right font-normal">Days met</th>
-        <th className="py-1.5 pl-2 text-right font-normal">Hours</th>
-      </tr>
-    </thead>
+
+  // One row: the name (a week or a category), its days met and hours, then its dots
+  const row = (key: string, label: ReactNode, stat: DayGoalStat, color: string) => (
+    <li key={key} className="border-t border-stone-100 py-3 first:border-t-0">
+      <div className="flex items-baseline justify-between gap-3 text-sm tabular-nums">
+        <span className="min-w-0 truncate">{label}</span>
+        <span className="shrink-0">
+          <span className="font-semibold">
+            {stat.daysMet} of {stat.days}
+          </span>{" "}
+          <span className="text-xs text-stone-500">
+            days · {formatHours(stat.done).replace(/h$/, "")} of {formatHours(stat.set)}
+          </span>
+        </span>
+      </div>
+      <Dots byDay={stat.byDay} color={color} />
+    </li>
   );
 
   // A category's page: a row per week
@@ -79,39 +77,29 @@ export default function DayGoalsCard({
     return (
       <section className="mt-6 rounded-xl border border-stone-200 bg-white p-5">
         {header}
-        <table className="mt-4 w-full text-sm tabular-nums">
-          {head("Week")}
-          <tbody>
-            {rows.map(({ week, stat }) => (
-              <tr key={week.weekStart} className="border-t border-stone-100">
-                <td className="py-2 pr-2">
-                  {week.label}
-                  {week.isCurrent && <span className="ml-1 text-xs text-stone-500">so far</span>}
-                </td>
-                <td className="py-2 pl-2 text-right">{daysCell(stat)}</td>
-                <td className="py-2 pl-2 text-right">{hoursCell(stat)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ul className="mt-3">
+          {rows.map(({ week, stat }) =>
+            row(
+              week.weekStart,
+              <>
+                {week.label}
+                {week.isCurrent && <span className="ml-1 text-xs text-stone-500">so far</span>}
+              </>,
+              stat,
+              category.color
+            )
+          )}
+        </ul>
+        <Key />
       </section>
     );
   }
 
-  // Trends: one week, a row per category, then the total
+  // Trends: one week, a row per category
   const week = weeksWithGoals[index];
   const rows = categories
     .map((info) => ({ info, stat: stats.find((stat) => stat.weekStart === week.weekStart && stat.categoryId === info.id) }))
-    .filter((row): row is { info: CategoryInfo; stat: DayGoalStat } => row.stat !== undefined);
-  const total = rows.reduce(
-    (sum, { stat }) => ({
-      days: sum.days + stat.days,
-      daysMet: sum.daysMet + stat.daysMet,
-      set: sum.set + stat.set,
-      done: sum.done + stat.done,
-    }),
-    { days: 0, daysMet: 0, set: 0, done: 0 }
-  );
+    .filter((entry): entry is { info: CategoryInfo; stat: DayGoalStat } => entry.stat !== undefined);
   const arrow = "flex size-8 items-center justify-center rounded-md text-stone-600 hover:bg-stone-100 disabled:opacity-30";
 
   return (
@@ -137,36 +125,71 @@ export default function DayGoalsCard({
         </button>
       </div>
 
-      <table className="mt-2 w-full text-sm tabular-nums">
-        {head("Category")}
-        <tbody>
-          {rows.map(({ info, stat }) => (
-            <tr key={info.id} className="border-t border-stone-100">
-              <td className="py-2 pr-2">
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: info.color }} />
-                  <span className="truncate">{info.name}</span>
-                </span>
-              </td>
-              <td className="py-2 pl-2 text-right">{daysCell(stat)}</td>
-              <td className="py-2 pl-2 text-right">{hoursCell(stat)}</td>
-            </tr>
-          ))}
-        </tbody>
-        {rows.length > 1 && (
-          <tfoot>
-            <tr className="border-t-[1.5px] border-stone-200 font-semibold">
-              <td className="py-2 pr-2">Total</td>
-              <td className="py-2 pl-2 text-right">
-                {total.daysMet} of {total.days}
-              </td>
-              <td className="py-2 pl-2 text-right">
-                {formatHours(total.done).replace(/h$/, "")} of {formatHours(total.set)}
-              </td>
-            </tr>
-          </tfoot>
+      <ul className="mt-2">
+        {rows.map(({ info, stat }) =>
+          row(
+            info.id,
+            <span className="flex min-w-0 items-center gap-2">
+              <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: info.color }} />
+              <span className="truncate font-medium">{info.name}</span>
+            </span>,
+            stat,
+            info.color
+          )
         )}
-      </table>
+      </ul>
+      <Key />
     </section>
+  );
+}
+
+const DOT = "size-4 shrink-0 rounded-full";
+const LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
+
+// One dot per day, Monday to Sunday, each with its letter under it: filled when met, half filled
+// when partly done, an empty ring when missed, gray when there was no goal (or it isn't over)
+function Dots({ byDay, color }: { byDay: DayStatus[]; color: string }) {
+  return (
+    <div className="mt-2 flex gap-1.5" aria-hidden="true">
+      {byDay.map((status, index) => (
+        <span key={index} className="flex w-4 flex-col items-center gap-0.5">
+          <Dot status={status} color={color} />
+          <span className="text-[9px] leading-none text-stone-400">{LETTERS[index]}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function Dot({ status, color }: { status: DayStatus; color: string }) {
+  if (status === "met") {
+    return <span className={DOT} style={{ backgroundColor: color }} />;
+  }
+  if (status === "partly") {
+    return (
+      <span
+        className={`${DOT} border-[1.5px]`}
+        style={{ borderColor: color, background: `linear-gradient(90deg, ${color} 50%, white 50%)` }}
+      />
+    );
+  }
+  if (status === "missed") {
+    return <span className={`${DOT} border-[1.5px] bg-white`} style={{ borderColor: color }} />;
+  }
+  return <span className={`${DOT} bg-stone-200/70`} />;
+}
+
+// What the dots mean
+function Key() {
+  const gray = "#78716c";
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-stone-100 pt-3 text-xs text-stone-500">
+      {(["met", "partly", "missed", "none"] as DayStatus[]).map((status) => (
+        <span key={status} className="flex items-center gap-1.5">
+          <Dot status={status} color={gray} />
+          {status === "none" ? "no goal" : status}
+        </span>
+      ))}
+    </div>
   );
 }

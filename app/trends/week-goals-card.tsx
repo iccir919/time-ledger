@@ -8,7 +8,7 @@ const PHONE_WEEKS = 4;
 
 // "Week goals". On a computer, a table with one row per category that had a goal or limit, one
 // column per week (latest last), and a Met column. On a phone, a block per category: its name
-// and weeks met, then its latest 4 weeks as small tiles, so nothing runs off the side. Each cell is "done / goal": green with a ✓ when met
+// and weeks met, then its latest 4 weeks as small tiles, so nothing runs off the side. Each cell is "done / goal": green when met
 // (or within the limit), "Xh over" under a limit that was passed. This week is still going,
 // so it's gray and isn't counted in Met.
 export default function WeekGoalsCard({ rows, weeks }: { rows: GoalRow[]; weeks: TrendWeek[] }) {
@@ -93,7 +93,7 @@ export default function WeekGoalsCard({ rows, weeks }: { rows: GoalRow[]; weeks:
   );
 }
 
-// One week: "28.25 / 30h", green with a ✓ when met; under a passed limit, "Xh over"
+// One week: "28.25 / 30h", green when met; under a passed limit, "Xh over"
 function Cell({ tile, current }: { tile: GoalTile; current: boolean }) {
   if (!tile) {
     return <span className="text-xs text-stone-400">no goal</span>;
@@ -104,7 +104,7 @@ function Cell({ tile, current }: { tile: GoalTile; current: boolean }) {
     return <span className="text-stone-500">{text}</span>;
   }
   if (tile.met) {
-    return <span className="font-medium text-accent">{text} ✓</span>;
+    return <span className="font-medium text-accent">{text}</span>;
   }
   return (
     <>
@@ -114,7 +114,7 @@ function Cell({ tile, current }: { tile: GoalTile; current: boolean }) {
   );
 }
 
-// A phone tile: the week, the hours, and the goal under them. Green with a ✓ when met; a passed
+// A phone tile: the week, the hours, and the goal under them. Green when met; a passed
 // limit says "over"; this week is gray.
 function Tile({ tile, week }: { tile: GoalTile; week: TrendWeek }) {
   const met = tile !== null && tile.met && !week.isCurrent;
@@ -132,7 +132,6 @@ function Tile({ tile, week }: { tile: GoalTile; week: TrendWeek }) {
             }`}
           >
             {formatHours(tile.done)}
-            {met ? " ✓" : ""}
           </span>
           <span className="block text-[10.5px] text-stone-500">
             {over ? `${formatHours(tile.goal)} · over` : `of ${formatHours(tile.goal)}`}

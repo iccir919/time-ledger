@@ -28,14 +28,16 @@ export default function RangePicker({
   periodLabel: string;
 }) {
   const [custom, setCustom] = useState(current === "custom");
+  // The app's own switch: a gray track, the chosen option raised in white (like Day / Week /
+  // Month on the Plan page)
   const button = (active: boolean) =>
-    `flex-1 whitespace-nowrap rounded-lg px-1 py-2 text-center text-xs font-medium sm:px-2 sm:text-sm transition-colors ${
-      active ? "bg-stone-900 text-white" : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+    `flex-1 whitespace-nowrap rounded-full px-1 py-1.5 text-center text-xs transition-colors sm:px-2 sm:text-sm ${
+      active ? "bg-white font-medium text-stone-900 shadow-sm" : "text-stone-600 hover:text-stone-900"
     }`;
 
   return (
     <div className="w-full">
-      <div className="flex gap-1.5 sm:gap-2" role="group" aria-label="Time range">
+      <div className="flex gap-0.5 rounded-full bg-stone-100 p-1" role="group" aria-label="Time range">
         {ranges.map((range) =>
           range.key === "custom" ? (
             <button
@@ -96,7 +98,8 @@ export default function RangePicker({
         </form>
       )}
 
-      <p className="mt-2 text-center text-sm text-stone-500">{periodLabel}</p>
+      {/* The dates, centered with room above and below */}
+      <p className="mt-4 mb-1 text-center text-sm tabular-nums text-stone-600">{periodLabel}</p>
     </div>
   );
 }

@@ -170,6 +170,9 @@ export async function loadPlanRates(
 // the hours set and done (a day counts up to its goal, so going over one day doesn't make up
 // for another). Finished days only: today isn't counted until it's over. Only Goal
 // categories count (a day limit isn't something to get done). With categoryId, only that one.
+// How a day went against its day goal; "none" is no goal that day (or not finished yet)
+export type DayStatus = "met" | "partly" | "missed" | "none";
+
 export type DayGoalStat = {
   categoryId: string;
   weekStart: string;
@@ -177,6 +180,8 @@ export type DayGoalStat = {
   daysMet: number;
   set: number;
   done: number;
+  // Monday to Sunday
+  byDay: DayStatus[];
 };
 
 export async function loadDayGoalRates(
@@ -221,9 +226,23 @@ export async function loadDayGoalRates(
     }
     const done = categories.find((category) => category.id === plan.category_id)?.dayHours[index] ?? 0;
     const key = `${plan.category_id}:${weekStart}`;
-    const stat = stats.get(key) ?? { categoryId: plan.category_id, weekStart, days: 0, daysMet: 0, set: 0, done: 0 };
+    const stat = stats.get(key) ?? {
+      categoryId: plan.category_id,
+      weekStart,
+      days: 0,
+      daysMet: 0,
+      set: 0,
+      done: 0,
+      byDay: Array.from({ length: 7 }, (): DayStatus => "none"),
+    };
+    const met = done >= goal - 0.005;
     stat.days++;
-    stat.daysMet += done >= goal - 0.005 ? 1 : 0;
+    stat.daysMet += met ? 1 : 0;
+    // Which day of the week (both dates are plain days, so UTC math is exact)
+    const weekday = Math.round((Date.parse(plan.plan_date) - Date.parse(weekStart)) / 86_400_000);
+    if (weekday >= 0 && weekday < 7) {
+      stat.byDay[weekday] = met ? "met" : done > 0.005 ? "partly" : "missed";
+    }
     stat.set += goal;
     stat.done += Math.min(done, goal);
     stats.set(key, stat);

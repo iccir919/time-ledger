@@ -11,12 +11,12 @@ type GroupBy = "day" | "week" | "month" | "weekday" | "hour";
 
 // "Group by", under the chart, like the original time tracker. An option shows only when the
 // range is long enough for it: weeks and weekdays need two weeks, months need about two months.
-const GROUPS: { key: GroupBy; label: string; minDays: number }[] = [
-  { key: "day", label: "Day", minDays: 0 },
-  { key: "week", label: "Week", minDays: 14 },
-  { key: "month", label: "Month", minDays: 45 },
-  { key: "weekday", label: "Weekday", minDays: 14 },
-  { key: "hour", label: "Time of day", minDays: 0 },
+const GROUPS: { key: GroupBy; label: string; short: string; minDays: number }[] = [
+  { key: "day", label: "Day", short: "Day", minDays: 0 },
+  { key: "week", label: "Week", short: "Week", minDays: 14 },
+  { key: "month", label: "Month", short: "Month", minDays: 45 },
+  { key: "weekday", label: "Weekday", short: "Weekday", minDays: 14 },
+  { key: "hour", label: "Time of day", short: "Hour", minDays: 0 },
 ];
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -136,10 +136,9 @@ export default function PatternsCard({ periodLabel, days, weeks, categories, bre
         {group === "hour" && <HoursView shown={shown} />}
       </div>
 
-      {/* Group by, under the chart */}
+      {/* Group by, under the chart: the app's own switch, small enough to fit on a phone */}
       {groups.length > 1 && (
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5" role="radiogroup" aria-label="Group by">
-          <span className="mr-1 text-xs text-stone-500">Group by</span>
+        <div className="mt-5 flex gap-0.5 rounded-full bg-stone-100 p-1" role="radiogroup" aria-label="Group by">
           {groups.map((option) => (
             <button
               key={option.key}
@@ -147,11 +146,12 @@ export default function PatternsCard({ periodLabel, days, weeks, categories, bre
               role="radio"
               aria-checked={group === option.key}
               onClick={() => setGroup(option.key)}
-              className={`rounded-md px-2.5 py-1 text-sm transition-colors ${
-                group === option.key ? "bg-stone-900 text-white" : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+              className={`flex-1 whitespace-nowrap rounded-full px-1 py-1.5 text-xs transition-colors sm:text-sm ${
+                group === option.key ? "bg-white font-medium text-stone-900 shadow-sm" : "text-stone-600 hover:text-stone-900"
               }`}
             >
-              {option.label}
+              <span className="sm:hidden">{option.short}</span>
+              <span className="hidden sm:inline">{option.label}</span>
             </button>
           ))}
         </div>
