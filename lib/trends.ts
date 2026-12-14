@@ -20,10 +20,12 @@ const HOUR = 60 * 60 * 1000;
 
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-// The range choices: the last 7, 30 or 60 days (ending today), or any two dates
-export type RangeKey = "7d" | "30d" | "60d" | "custom";
+// The range choices: the last 7 or 14 days, month or 2 months (ending today), or any two dates
+export type RangeKey = "7d" | "14d" | "1m" | "2m" | "custom";
 
-export type TrendRange = { key: RangeKey; label: string };
+// Each range's full label, and a short one for phones
+export type TrendRange = { key: RangeKey; label: string; short: string };
+
 
 export type TrendDay = {
   date: string; // "2026-11-24"
@@ -153,23 +155,26 @@ export async function loadTrends(
   const dataDays =
     Math.round((todayStart.getTime() - startOfDate(dataStart, timeZone).getTime()) / (24 * HOUR)) + 1;
 
-  // The ranges: the last 7, 30 or 60 days, ending today, like the original time tracker; or a
+  // The ranges: the last 7 or 14 days, month or 2 months, ending today, like the original time
+  // tracker; or a
   // custom range between any two dates (?range=custom&from=2026-11-01&to=2026-11-30). A range
   // reaching back before history starts begins where history does.
   const ranges: TrendRange[] = [
-    { key: "7d", label: "Last 7 days" },
-    { key: "30d", label: "Last 30 days" },
-    { key: "60d", label: "Last 60 days" },
-    { key: "custom", label: "Custom range" },
+    { key: "7d", label: "Last 7 days", short: "7 days" },
+    { key: "14d", label: "Last 14 days", short: "14 days" },
+    { key: "1m", label: "Last month", short: "Month" },
+    { key: "2m", label: "Last 2 months", short: "2 months" },
+    { key: "custom", label: "Custom range", short: "Custom" },
   ];
-  const presetDays: Partial<Record<RangeKey, number>> = { "7d": 7, "30d": 30, "60d": 60 };
+  // A month is 30 days and 2 months 60, counting today
+  const presetDays: Partial<Record<RangeKey, number>> = { "7d": 7, "14d": 14, "1m": 30, "2m": 60 };
   const isDate = (value?: string) => !!value && /^\d{4}-\d{2}-\d{2}$/.test(value);
   const range: RangeKey =
     requestedRange === "custom" && isDate(requestedFrom) && isDate(requestedTo)
       ? "custom"
       : requestedRange && requestedRange in presetDays
         ? (requestedRange as RangeKey)
-        : "30d";
+        : "1m";
   let periodStart =
     range === "custom" ? requestedFrom! : format(subDays(todayStart, presetDays[range]! - 1), "yyyy-MM-dd");
   let periodEnd = range === "custom" ? requestedTo! : today;
@@ -383,7 +388,7 @@ export async function loadTrends(
     categories,
   };
 }
-// The page address's query for a range: "range=30d", or "range=custom&from=...&to=..."
+// The page address's query for a range: "range=1m", or "range=custom&from=...&to=..."
 export function rangeQuery(trends: Pick<Trends, "range" | "from" | "to">) {
   return trends.range === "custom" ? `range=custom&from=${trends.from}&to=${trends.to}` : `range=${trends.range}`;
 }

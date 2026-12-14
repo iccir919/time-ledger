@@ -5,10 +5,10 @@ import ReconnectGoogle from "@/components/reconnect-google";
 import { formatHours } from "@/lib/hours";
 import { createClient } from "@/lib/supabase/server";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
-import { loadDayGoalRates, loadPlanRates, loadWeekGoals, type GoalRow } from "@/lib/trend-goals";
+import { loadDayGoalRates, loadWeekGoals, type GoalRow } from "@/lib/trend-goals";
 import { WEEKDAYS, loadTrends, rangeQuery, type TrendCategory, type TrendWeek } from "@/lib/trends";
 import PatternsCard from "../patterns-card";
-import PlansCard from "../plans-card";
+import DayGoalsCard from "../day-goals-card";
 import RangePicker from "../range-picker";
 
 type CategoryTrendsProps = {
@@ -16,8 +16,8 @@ type CategoryTrendsProps = {
   searchParams: Promise<{ range?: string; from?: string; to?: string }>;
 };
 
-// One category up close: four numbers, each week against its goal, how much of its day goals
-// and planned blocks got done, when the time happens, and what it was spent on
+// One category up close: four numbers, each week against its goal, how many of its day goals
+// were met, when the time happens, and what it was spent on
 export default async function CategoryTrendsPage({ params, searchParams }: CategoryTrendsProps) {
   const supabase = await createClient();
   const {
@@ -41,15 +41,14 @@ export default async function CategoryTrendsPage({ params, searchParams }: Categ
   const trends = sync?.status === "ok" ? await loadTrends(sync.timeZone, range, from, to) : null;
   const category = trends?.categories.find((candidate) => candidate.id === categoryId);
 
-  // Its week goals, how much of its day goals got done, and how much of its planned time happened
-  const [planRates, goalRows, dayGoals] =
+  // Its week goals, and how many of its day goals were met
+  const [goalRows, dayGoals] =
     sync?.status === "ok" && trends && category
       ? await Promise.all([
-          loadPlanRates(sync.timeZone, trends.weeks, category.id),
           loadWeekGoals(trends.weeks, trends.categories),
           loadDayGoalRates(trends.weeks, trends.days, trends.categories, category.id),
         ])
-      : [null, [], []];
+      : [[], []];
   const goalRow = goalRows.find((row) => row.id === categoryId) ?? null;
 
   // Synced fine but this category has no time in this range (or doesn't exist)
@@ -103,7 +102,7 @@ export default async function CategoryTrendsPage({ params, searchParams }: Categ
 
             <Stats category={category} weeks={trends.weeks} goalRow={goalRow} />
             <WeekGoals category={category} weeks={trends.weeks} goalRow={goalRow} />
-            <PlansCard weeks={trends.weeks} dayGoals={dayGoals} rates={planRates} category={category} />
+            <DayGoalsCard stats={dayGoals} weeks={trends.weeks} categories={[category]} category={category} />
             <PatternsCard
               periodLabel={trends.periodLabel}
               days={trends.days}

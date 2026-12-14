@@ -3,11 +3,11 @@ import { directionOf, type GoalDirection } from "@/lib/goals";
 import { nameKey } from "@/lib/plan-blocks";
 import { coverage, spanHours, type Span } from "@/lib/plan-coverage";
 import { createClient } from "@/lib/supabase/server";
-import type { TrendCategory, TrendWeek } from "@/lib/trends";
+import type { TrendCategory, TrendDay, TrendWeek } from "@/lib/trends";
 import { getWeek } from "@/lib/week";
 
-// Trends' two "did it happen" cards: how much planned time happened, and which weeks met
-// their goals. Both use the weeks of the chosen range.
+// Trends' "did it happen" cards: how much of the day goals and planned time happened, and
+// which weeks met their goals. All use the weeks of the chosen range.
 
 export type PlanWeek = {
   weekStart: string;
@@ -36,7 +36,12 @@ export type PlanRates = {
 // - No answer: fully covered by logged time, it happened. Otherwise, this week it's still
 //   waiting in the Inbox; in an earlier week it was never confirmed, so the logged part
 //   happened and the rest was missed.
-export async function loadPlanRates(timeZone: string, weeks: TrendWeek[]): Promise<PlanRates | null> {
+// With categoryId, only that category's plans count (for its own Trends page).
+export async function loadPlanRates(
+  timeZone: string,
+  weeks: TrendWeek[],
+  categoryId?: string
+): Promise<PlanRates | null> {
   const supabase = await createClient();
   const { data: first } = await supabase
     .from("plan_confirmations")
@@ -106,6 +111,9 @@ export async function loadPlanRates(timeZone: string, weeks: TrendWeek[]): Promi
     const span = { startMs: Date.parse(block.start_at), endMs: Date.parse(block.end_at) };
     const length = spanHours([span]);
     const category = categoryOf.get(nameKey(block.title));
+    if (categoryId && category?.id !== categoryId) {
+      continue;
+    }
     const parts = () => {
       const { logged, open } = coverage(span, category ? (loggedByCategory.get(category.id) ?? []) : []);
       return { logged: spanHours(logged), open: spanHours(open) };
@@ -156,6 +164,71 @@ export async function loadPlanRates(timeZone: string, weeks: TrendWeek[]): Promi
       .sort((a, b) => b.happened + b.missed - (a.happened + a.missed)),
     waiting,
   };
+}
+
+// Day goals, per category and week: how many days had a day goal and how many got there, and
+// the hours set and done (a day counts up to its goal, so going over one day doesn't make up
+// for another). Finished days only: today isn't counted until it's over. Only Goal
+// categories count (a day limit isn't something to get done). With categoryId, only that one.
+export type DayGoalStat = {
+  categoryId: string;
+  weekStart: string;
+  days: number;
+  daysMet: number;
+  set: number;
+  done: number;
+};
+
+export async function loadDayGoalRates(
+  weeks: TrendWeek[],
+  days: TrendDay[],
+  categories: TrendCategory[],
+  categoryId?: string
+): Promise<DayGoalStat[]> {
+  if (days.length === 0) {
+    return [];
+  }
+  const supabase = await createClient();
+  const today = days.find((day) => day.isToday)?.date ?? days[days.length - 1].date;
+  const [plansResult, kindsResult] = await Promise.all([
+    supabase
+      .from("daily_plans")
+      .select("category_id, plan_date, planned_hours")
+      .gte("plan_date", days[0].date)
+      .lt("plan_date", today),
+    supabase.from("categories").select("id, kind"),
+  ]);
+  if (plansResult.error || kindsResult.error) {
+    console.error("Could not load day goals for Trends:", plansResult.error ?? kindsResult.error);
+    return [];
+  }
+
+  const goalIds = new Set(kindsResult.data.filter((row) => row.kind === "goal").map((row) => row.id));
+  const dayIndex = new Map(days.map((day, index) => [day.date, index]));
+  // The week a day is in: the last week that starts on or before it
+  const weekOf = (date: string) => [...weeks].reverse().find((week) => week.weekStart <= date)?.weekStart;
+  const stats = new Map<string, DayGoalStat>();
+
+  for (const plan of plansResult.data) {
+    const goal = Number(plan.planned_hours);
+    if (goal <= 0 || !goalIds.has(plan.category_id) || (categoryId && plan.category_id !== categoryId)) {
+      continue;
+    }
+    const index = dayIndex.get(plan.plan_date);
+    const weekStart = weekOf(plan.plan_date);
+    if (index === undefined || !weekStart) {
+      continue;
+    }
+    const done = categories.find((category) => category.id === plan.category_id)?.dayHours[index] ?? 0;
+    const key = `${plan.category_id}:${weekStart}`;
+    const stat = stats.get(key) ?? { categoryId: plan.category_id, weekStart, days: 0, daysMet: 0, set: 0, done: 0 };
+    stat.days++;
+    stat.daysMet += done >= goal - 0.005 ? 1 : 0;
+    stat.set += goal;
+    stat.done += Math.min(done, goal);
+    stats.set(key, stat);
+  }
+  return [...stats.values()];
 }
 
 export type GoalTile = {

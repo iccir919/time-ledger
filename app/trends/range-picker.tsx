@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import type { RangeKey, TrendRange } from "@/lib/trends";
 
-// The range choices, like the original time tracker: Last 7, 30 and 60 days as links
-// (?range=30d), and Custom range, which opens two date boxes. Apply sends
+// The range choices, like the original time tracker: the last 7 or 14 days, month or 2 months
+// as links (?range=1m), and Custom range, which opens two date boxes. Apply sends
 // ?range=custom&from=...&to=... as a plain form, so it works without anything clever.
 // Under the buttons, the dates the page is showing.
 export default function RangePicker({
@@ -29,13 +29,13 @@ export default function RangePicker({
 }) {
   const [custom, setCustom] = useState(current === "custom");
   const button = (active: boolean) =>
-    `flex-1 rounded-lg px-2 py-2 text-center text-sm font-medium transition-colors ${
+    `flex-1 whitespace-nowrap rounded-lg px-1 py-2 text-center text-xs font-medium sm:px-2 sm:text-sm transition-colors ${
       active ? "bg-stone-900 text-white" : "bg-stone-100 text-stone-700 hover:bg-stone-200"
     }`;
 
   return (
     <div className="w-full">
-      <div className="flex gap-2" role="group" aria-label="Time range">
+      <div className="flex gap-1.5 sm:gap-2" role="group" aria-label="Time range">
         {ranges.map((range) =>
           range.key === "custom" ? (
             <button
@@ -45,7 +45,7 @@ export default function RangePicker({
               onClick={() => setCustom(!custom)}
               className={button(custom || current === "custom")}
             >
-              <span className="sm:hidden">Custom</span>
+              <span className="sm:hidden">{range.short}</span>
               <span className="hidden sm:inline">{range.label}</span>
             </button>
           ) : (
@@ -55,8 +55,8 @@ export default function RangePicker({
               aria-current={current === range.key ? "true" : undefined}
               className={button(current === range.key && !custom)}
             >
-              {/* "30 days" on a phone, "Last 30 days" from sm up */}
-              <span className="sm:hidden">{range.label.replace("Last ", "")}</span>
+              {/* "Month" on a phone, "Last month" from sm up */}
+              <span className="sm:hidden">{range.short}</span>
               <span className="hidden sm:inline">{range.label}</span>
             </Link>
           )

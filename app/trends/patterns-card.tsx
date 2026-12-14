@@ -34,7 +34,7 @@ type PatternsCardProps = {
   weeks: TrendWeek[];
   categories: TrendCategory[];
   // On Trends: the categories breakdown under the chart, each linking to its page with this
-  // range ("range=30d"). Left out on a category's own page.
+  // range ("range=1m"). Left out on a category's own page.
   breakdownQuery?: string;
 };
 
