@@ -48,8 +48,9 @@ const sum = (values: number[]) => values.reduce((total, value) => total + value,
 // One bar of a chart: its hours by category (in the order of the categories shown)
 type Bar = {
   key: string;
-  // Under the bar, when there's room for it
+  // Under the bar, when there's room for it; shortLabel replaces it on a phone ("M")
   label: string;
+  shortLabel?: string;
   // For the hover text: "Nov 23", "Today (so far)"
   title: string;
   values: number[];
@@ -393,10 +394,18 @@ function StackedBars({
               <span
                 key={bar.key}
                 className={`flex min-w-0 flex-1 justify-center overflow-visible whitespace-nowrap ${barWidth} ${
-                  bar.current ? "font-medium text-stone-700" : ""
+                  bar.current ? "font-semibold text-stone-900" : ""
                 }`}
               >
-                {labels.has(index) ? bar.label : ""}
+                {labels.has(index) &&
+                  (bar.shortLabel ? (
+                    <>
+                      <span className="sm:hidden">{bar.shortLabel}</span>
+                      <span className="hidden sm:inline">{bar.label}</span>
+                    </>
+                  ) : (
+                    bar.label
+                  ))}
               </span>
             ))}
           </div>
@@ -417,11 +426,27 @@ function realTotal(values: number[], clockHours: number) {
 // The categories shown: all of them, minus any hidden in the legend
 type ViewProps = { shown: TrendCategory[] };
 
-// The labels under the chart, plus the last planned day when there are days ahead (and room)
-const withLastPlanned = (labels: Set<number>, bars: Bar[]) => {
+// Which bars get a label under the day chart. Up to 16 bars: all of them (each is a weekday).
+// Longer: the usual picks, the last planned day when there's room, and nothing right next to
+// Today, so labels never run into each other.
+const dayLabels = (bars: Bar[]) => {
+  if (bars.length <= 16) {
+    return new Set(bars.map((_, index) => index));
+  }
+  const today = bars.findIndex((bar) => bar.current);
+  const labels = pickLabels(bars.length, today);
   const last = bars.length - 1;
   if (bars[last]?.future && ![...labels].some((index) => index >= last - 2)) {
-    return new Set([...labels, last]);
+    labels.add(last);
+  }
+  if (today >= 0) {
+    // Keep clear of Today: drop labels within 2 bars of it
+    for (const index of [...labels]) {
+      if (index !== today && Math.abs(index - today) <= 2) {
+        labels.delete(index);
+      }
+    }
+    labels.add(today);
   }
   return labels;
 };
@@ -442,6 +467,7 @@ function DaysView({ days, shown, plan }: ViewProps & { days: TrendDay[]; plan: P
     return {
       key: day.date,
       label: day.isToday ? "Today" : day.label,
+      shortLabel: day.isToday ? "Today" : day.label,
       // "Mon, Dec 14" in the hover box
       title: day.isToday ? `Today, ${weekdayOf(day.date)}, ${day.label} (so far)` : `${weekdayOf(day.date)}, ${day.label}`,
       values,
@@ -458,11 +484,20 @@ function DaysView({ days, shown, plan }: ViewProps & { days: TrendDay[]; plan: P
     bars.push({
       key: date,
       label: weekdayOf(date),
+      shortLabel: weekdayOf(date),
       title: `${weekdayOf(date)}, ${label} (planned)`,
       values: shown.map(() => 0),
       planned: plannedOn(plan, shown, date),
       future: true,
     });
+  }
+  // Two weeks or so: every bar named by its weekday ("Mon", or "M" on a phone), today in bold
+  if (bars.length <= 16) {
+    for (const bar of bars) {
+      const weekday = weekdayOf(bar.key);
+      bar.label = weekday;
+      bar.shortLabel = weekday.slice(0, 1);
+    }
   }
   // Average over finished days (not today, and not days ahead)
   const finished = bars.filter((bar) => !bar.current && !bar.future).map((bar) => bar.clock ?? sum(bar.values));
@@ -472,7 +507,7 @@ function DaysView({ days, shown, plan }: ViewProps & { days: TrendDay[]; plan: P
     <StackedBars
       bars={bars}
       categories={shown}
-      labels={withLastPlanned(pickLabels(bars.length, bars.findIndex((bar) => bar.current)), bars)}
+      labels={dayLabels(bars)}
       average={average}
       averageLabel="Average day"
       waiting="The average line shows after a full week."

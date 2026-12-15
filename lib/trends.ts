@@ -166,8 +166,10 @@ export async function loadTrends(
     { key: "2m", label: "Last 2 months", short: "2 months" },
     { key: "custom", label: "Custom range", short: "Custom" },
   ];
-  // A month is 30 days and 2 months 60, counting today
-  const presetDays: Partial<Record<RangeKey, number>> = { "7d": 7, "14d": 14, "1m": 30, "2m": 60 };
+  // 7 and 14 days reach one day further back, to the same weekday as today, so today has its
+  // match from a week (or two) ago to compare with. A month is 30 days and 2 months 60, counting
+  // today.
+  const presetDays: Partial<Record<RangeKey, number>> = { "7d": 8, "14d": 15, "1m": 30, "2m": 60 };
   const isDate = (value?: string) => !!value && /^\d{4}-\d{2}-\d{2}$/.test(value);
   const range: RangeKey =
     requestedRange === "custom" && isDate(requestedFrom) && isDate(requestedTo)
