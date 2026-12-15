@@ -20,8 +20,8 @@ const HOUR = 60 * 60 * 1000;
 
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-// The range choices: the last 7 or 14 days, month or 2 months (ending today), or any two dates
-export type RangeKey = "7d" | "14d" | "1m" | "2m" | "custom";
+// The range choices: the last 7 or 14 days or month (ending today), or any two dates
+export type RangeKey = "7d" | "14d" | "1m" | "custom";
 
 // Each range's full label, and a short one for phones
 export type TrendRange = { key: RangeKey; label: string; short: string };
@@ -155,21 +155,19 @@ export async function loadTrends(
   const dataDays =
     Math.round((todayStart.getTime() - startOfDate(dataStart, timeZone).getTime()) / (24 * HOUR)) + 1;
 
-  // The ranges: the last 7 or 14 days, month or 2 months, ending today, like the original time
-  // tracker; or a
+  // The ranges: the last 7 or 14 days or month, ending today, like the original time tracker;
+  // or a
   // custom range between any two dates (?range=custom&from=2026-11-01&to=2026-11-30). A range
   // reaching back before history starts begins where history does.
   const ranges: TrendRange[] = [
     { key: "7d", label: "Last 7 days", short: "7 days" },
     { key: "14d", label: "Last 14 days", short: "14 days" },
     { key: "1m", label: "Last month", short: "Month" },
-    { key: "2m", label: "Last 2 months", short: "2 months" },
     { key: "custom", label: "Custom range", short: "Custom" },
   ];
   // 7 and 14 days reach one day further back, to the same weekday as today, so today has its
-  // match from a week (or two) ago to compare with. A month is 30 days and 2 months 60, counting
-  // today.
-  const presetDays: Partial<Record<RangeKey, number>> = { "7d": 8, "14d": 15, "1m": 30, "2m": 60 };
+  // match from a week (or two) ago to compare with. A month is 30 days, counting today.
+  const presetDays: Partial<Record<RangeKey, number>> = { "7d": 8, "14d": 15, "1m": 30 };
   const isDate = (value?: string) => !!value && /^\d{4}-\d{2}-\d{2}$/.test(value);
   const range: RangeKey =
     requestedRange === "custom" && isDate(requestedFrom) && isDate(requestedTo)
@@ -411,5 +409,19 @@ export function emptyCategory(
     weeklyAverage: 0,
     share: 0,
     topTitles: [],
+  };
+}
+
+// The cookie that remembers the last range chosen on Trends (its query: "range=7d", or
+// "range=custom&from=...&to=..."), so the page opens on it next time
+export const RANGE_COOKIE = "trends_range";
+
+// The range to load: the address's, or else the remembered one
+export function rangeFromCookie(value: string | undefined) {
+  const params = new URLSearchParams(value ?? "");
+  return {
+    range: params.get("range") ?? undefined,
+    from: params.get("from") ?? undefined,
+    to: params.get("to") ?? undefined,
   };
 }

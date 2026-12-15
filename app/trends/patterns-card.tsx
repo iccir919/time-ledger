@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { overlapNote } from "@/lib/clock-time";
 import { formatHours } from "@/lib/hours";
 import { niceScale, pickLabels } from "@/lib/chart-scale";
 import type { TrendCategory, TrendDay, TrendWeek } from "@/lib/trends";
 
 type GroupBy = "day" | "week" | "month" | "weekday" | "hour";
+
+// Where this browser remembers the chart's Group by and Done / + Planned
+const SETTINGS_KEY = "trends-chart";
 
 // "Group by", under the chart, like the original time tracker. An option shows only when the
 // range is long enough for it: weeks and weekdays need two weeks, months need about two months.
@@ -89,9 +92,35 @@ export default function PatternsCard({
   // "Done + planned": only offered when the range runs to today and something is planned
   const hasPlanned =
     !!planned &&
+    group !== "weekday" &&
+    group !== "hour" &&
     days.at(-1)?.isToday === true &&
     Object.values(planned.byCategory).some((hours) => hours.some((value) => value > 0.005));
   const [withPlanned, setWithPlanned] = useState(true);
+
+  // Group by and Done / + Planned are remembered in this browser for next time. Read after the
+  // first paint (the server can't see them), and written on each change. Storage can be
+  // missing or full, so both are wrapped.
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}");
+      if (GROUPS.some((option) => option.key === saved.group)) {
+        setGroup(saved.group);
+      }
+      if (typeof saved.withPlanned === "boolean") {
+        setWithPlanned(saved.withPlanned);
+      }
+    } catch {
+      // Nothing saved, or storage isn't available: keep the defaults
+    }
+  }, []);
+  useEffect(() => {
+    try {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ group: picked, withPlanned }));
+    } catch {
+      // Storage isn't available: the choice just isn't remembered
+    }
+  }, [picked, withPlanned]);
   const plan = hasPlanned && withPlanned ? planned! : null;
   // Hide or bring back one category; the last one shown stays, so the chart is never empty
   const toggle = (id: string) => {

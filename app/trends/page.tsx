@@ -1,18 +1,19 @@
 import type { ReactNode } from "react";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import AppHeader from "@/components/app-header";
 import ReconnectGoogle from "@/components/reconnect-google";
 import { createClient } from "@/lib/supabase/server";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
 import { loadDayGoalRates, loadWeekGoals } from "@/lib/trend-goals";
-import { loadTrends, rangeQuery } from "@/lib/trends";
+import { RANGE_COOKIE, loadTrends, rangeFromCookie, rangeQuery } from "@/lib/trends";
 import { loadWeekPlan } from "@/lib/week-plan";
 import GoalsCard from "./goals-card";
 import PatternsCard from "./patterns-card";
 import RangePicker from "./range-picker";
 
 type TrendsPageProps = {
-  // ?range=7d | 14d | 1m | 2m, or ?range=custom&from=2026-11-01&to=2026-11-30
+  // ?range=7d | 14d | 1m, or ?range=custom&from=2026-11-01&to=2026-11-30
   searchParams: Promise<{ range?: string; from?: string; to?: string }>;
 };
 
@@ -37,7 +38,11 @@ export default async function TrendsPage({ searchParams }: TrendsPageProps) {
     console.error("Sync failed:", error);
   }
 
-  const { range, from, to } = await searchParams;
+  // The address's range, or else the one remembered from last time
+  const query = await searchParams;
+  const { range, from, to } = query.range
+    ? query
+    : rangeFromCookie((await cookies()).get(RANGE_COOKIE)?.value);
   // The range's history
   const trends = sync?.status === "ok" ? await loadTrends(sync.timeZone, range, from, to) : null;
   // Week goals and day goals over the same weeks, and what's still planned this week

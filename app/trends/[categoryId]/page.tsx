@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import AppHeader from "@/components/app-header";
 import ReconnectGoogle from "@/components/reconnect-google";
@@ -6,7 +7,16 @@ import { formatHours } from "@/lib/hours";
 import { createClient } from "@/lib/supabase/server";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
 import { loadDayGoalRates, loadWeekGoals, type GoalRow } from "@/lib/trend-goals";
-import { WEEKDAYS, emptyCategory, loadTrends, rangeQuery, type TrendCategory, type TrendWeek } from "@/lib/trends";
+import {
+  RANGE_COOKIE,
+  WEEKDAYS,
+  emptyCategory,
+  loadTrends,
+  rangeFromCookie,
+  rangeQuery,
+  type TrendCategory,
+  type TrendWeek,
+} from "@/lib/trends";
 import PatternsCard from "../patterns-card";
 import DayGoalsCard from "../day-goals-card";
 import RangePicker from "../range-picker";
@@ -29,7 +39,11 @@ export default async function CategoryTrendsPage({ params, searchParams }: Categ
   }
 
   const { categoryId } = await params;
-  const { range, from, to } = await searchParams;
+  // The address's range, or else the one remembered from last time
+  const query = await searchParams;
+  const { range, from, to } = query.range
+    ? query
+    : rangeFromCookie((await cookies()).get(RANGE_COOKIE)?.value);
 
   let sync: SyncResult | null = null;
   try {

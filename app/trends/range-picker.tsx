@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import type { RangeKey, TrendRange } from "@/lib/trends";
+import { RANGE_COOKIE, type RangeKey, type TrendRange } from "@/lib/trends";
 
-// The range choices, like the original time tracker: the last 7 or 14 days, month or 2 months
+// The range choices, like the original time tracker: the last 7 or 14 days or the last month
 // as links (?range=1m), and Custom range, which opens two date boxes. Apply sends
 // ?range=custom&from=...&to=... as a plain form, so it works without anything clever.
-// Under the buttons, the dates the page is showing.
+// Under the buttons, the dates the page is showing. Each choice is saved in a cookie, so Trends
+// opens on it next time (for a year).
 export default function RangePicker({
   ranges,
   current,
@@ -31,6 +32,9 @@ export default function RangePicker({
   showDates?: boolean;
 }) {
   const [custom, setCustom] = useState(current === "custom");
+  const remember = (query: string) => {
+    document.cookie = `${RANGE_COOKIE}=${encodeURIComponent(query)}; path=/; max-age=31536000; samesite=lax`;
+  };
   // The app's own switch: a gray track, the chosen option raised in white (like Day / Week /
   // Month on the Plan page)
   const button = (active: boolean) =>
@@ -57,6 +61,7 @@ export default function RangePicker({
             <Link
               key={range.key}
               href={`${basePath}?range=${range.key}`}
+              onClick={() => remember(`range=${range.key}`)}
               aria-current={current === range.key ? "true" : undefined}
               className={button(current === range.key && !custom)}
             >
@@ -69,7 +74,14 @@ export default function RangePicker({
       </div>
 
       {custom && (
-        <form action={basePath} method="get" className="mt-3 flex flex-wrap items-end justify-center gap-3 text-sm">
+        <form
+          action={basePath}
+          method="get"
+          onSubmit={(event) => {
+            const data = new FormData(event.currentTarget);
+            remember(`range=custom&from=${data.get("from")}&to=${data.get("to")}`);
+          }}
+          className="mt-3 flex flex-wrap items-end justify-center gap-3 text-sm">
           <input type="hidden" name="range" value="custom" />
           <label className="block">
             <span className="text-xs text-stone-500">From</span>
