@@ -266,6 +266,13 @@ function StackedBars({
   const barWidth = bars.length <= 10 ? "max-w-16" : "";
   // The bar being hovered (or tapped, on a phone): its box shows the total and each category
   const [active, setActive] = useState<number | null>(null);
+  // Which bar is under a point: the bars share the row (inside its 0.5rem padding) evenly
+  const barAt = (row: HTMLElement, clientX: number) => {
+    const box = row.getBoundingClientRect();
+    const inner = box.width - 16;
+    const share = (clientX - box.left - 8) / inner;
+    return Math.min(bars.length - 1, Math.max(0, Math.floor(share * bars.length)));
+  };
 
   return (
     <>
@@ -298,7 +305,24 @@ function StackedBars({
                 style={{ bottom: `${(tick / top) * 100}%` }}
               />
             ))}
-            <div className={`absolute inset-0 flex items-end justify-around px-2 ${gap}`}>
+            {/* On a phone the bars are too thin to tap one by one, so the whole chart is the
+                target: a touch picks the bar under the finger, and sliding moves between them.
+                Up and down still scrolls the page. Tapping the same bar again closes the box. */}
+            <div
+              className={`absolute inset-0 flex touch-pan-y items-end justify-around px-2 ${gap}`}
+              onPointerDown={(event) => {
+                if (event.pointerType === "mouse") {
+                  return;
+                }
+                const index = barAt(event.currentTarget, event.clientX);
+                setActive(index === active ? null : index);
+              }}
+              onPointerMove={(event) => {
+                if (event.pointerType !== "mouse" && event.buttons > 0) {
+                  setActive(barAt(event.currentTarget, event.clientX));
+                }
+              }}
+            >
               {bars.map((bar, index) => {
                 const real = bar.clock ?? heights[index];
                 const note = bar.clock !== undefined ? overlapNote(bar.overlap ?? 0, formatHours) : null;
@@ -308,7 +332,6 @@ function StackedBars({
                     key={bar.key}
                     onMouseEnter={() => setActive(index)}
                     onMouseLeave={() => setActive(null)}
-                    onClick={() => setActive(active === index ? null : index)}
                     aria-label={bar.empty ? `${bar.title}: none yet` : `${bar.title}: ${show(real)}${note ? ` (${note})` : ""}`}
                     className={`flex h-full min-w-0 flex-1 cursor-default flex-col justify-end ${barWidth} ${
                       active !== null && active !== index ? "opacity-50" : ""
