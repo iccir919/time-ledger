@@ -411,17 +411,3 @@ export function emptyCategory(
     topTitles: [],
   };
 }
-
-// The cookie that remembers the last range chosen on Trends (its query: "range=7d", or
-// "range=custom&from=...&to=..."), so the page opens on it next time
-export const RANGE_COOKIE = "trends_range";
-
-// The range to load: the address's, or else the remembered one
-export function rangeFromCookie(value: string | undefined) {
-  const params = new URLSearchParams(value ?? "");
-  return {
-    range: params.get("range") ?? undefined,
-    from: params.get("from") ?? undefined,
-    to: params.get("to") ?? undefined,
-  };
-}

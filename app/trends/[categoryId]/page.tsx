@@ -7,16 +7,8 @@ import { formatHours } from "@/lib/hours";
 import { createClient } from "@/lib/supabase/server";
 import { loadCalendarContext, type SyncResult } from "@/lib/sync-events";
 import { loadDayGoalRates, loadWeekGoals, type GoalRow } from "@/lib/trend-goals";
-import {
-  RANGE_COOKIE,
-  WEEKDAYS,
-  emptyCategory,
-  loadTrends,
-  rangeFromCookie,
-  rangeQuery,
-  type TrendCategory,
-  type TrendWeek,
-} from "@/lib/trends";
+import { WEEKDAYS, emptyCategory, loadTrends, rangeQuery, type TrendCategory, type TrendWeek } from "@/lib/trends";
+import { RANGE_COOKIE, rangeFromCookie } from "@/lib/trends-range";
 import PatternsCard from "../patterns-card";
 import DayGoalsCard from "../day-goals-card";
 import RangePicker from "../range-picker";

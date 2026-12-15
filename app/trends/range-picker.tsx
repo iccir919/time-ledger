@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { RANGE_COOKIE, type RangeKey, type TrendRange } from "@/lib/trends";
+import type { RangeKey, TrendRange } from "@/lib/trends";
+import { RANGE_COOKIE } from "@/lib/trends-range";
 
 // The range choices, like the original time tracker: the last 7 or 14 days or the last month
 // as links (?range=1m), and Custom range, which opens two date boxes. Apply sends
