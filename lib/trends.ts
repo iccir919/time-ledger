@@ -4,6 +4,7 @@ import { addDays, format, subDays } from "date-fns";
 import { createClient } from "@/lib/supabase/server";
 import { clockHours, mergeSameCategory, overlapHours } from "@/lib/clock-time";
 import { hoursWithin } from "@/lib/hours";
+import { doneUntil } from "@/lib/plan-math";
 import { getWeek } from "@/lib/week";
 
 // Supabase returns at most 1,000 rows per request, so events are read in pages
@@ -228,11 +229,13 @@ export async function loadTrends(
 
   // Hours per day and minutes per hour of the day come from the events with overlapping time in
   // the same category merged, so it counts once. Hours per title come from each event as it is.
+  // An event going on now counts only its whole 15-minute steps so far (doneUntil), like the
+  // rest of the app, so totals stay in quarter hours.
   const spans = mergeSameCategory(
     events.map((event) => ({
       categoryId: event.category_id,
       startMs: Date.parse(event.start_at),
-      endMs: Math.min(Date.parse(event.end_at), now),
+      endMs: doneUntil(Date.parse(event.start_at), Date.parse(event.end_at), now),
     }))
   );
   for (const span of spans) {
@@ -259,7 +262,7 @@ export async function loadTrends(
 
   for (const event of events) {
     const id = event.category_id ?? "uncategorized";
-    const endAt = new Date(Math.min(Date.parse(event.end_at), now)).toISOString();
+    const endAt = new Date(doneUntil(Date.parse(event.start_at), Date.parse(event.end_at), now)).toISOString();
     const eventTotal = days.reduce((sum, day) => sum + hoursWithin(event.start_at, endAt, day.start, day.end), 0);
     if (eventTotal === 0) {
       continue;
@@ -273,7 +276,7 @@ export async function loadTrends(
   // Each day's total in real hours: an hour two events share counts once
   const intervals = events.map((event) => ({
     startMs: Date.parse(event.start_at),
-    endMs: Math.min(Date.parse(event.end_at), now),
+    endMs: doneUntil(Date.parse(event.start_at), Date.parse(event.end_at), now),
   }));
   const dayClock = days.map((day) => clockHours(intervals, day.start.getTime(), day.end.getTime()));
   const dayOverlap = days.map((day) => overlapHours(intervals, day.start.getTime(), day.end.getTime()));

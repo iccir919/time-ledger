@@ -726,7 +726,7 @@ function Breakdown({
                   toggle(category.id);
                 }
               }}
-              className={`grid cursor-pointer grid-cols-[1fr_auto] items-center gap-x-4 border-t border-stone-100 py-2.5 text-sm first:border-t-0 sm:grid-cols-[10rem_1fr_auto_2.75rem] ${
+              className={`grid cursor-pointer grid-cols-[1fr_auto] items-center gap-x-4 border-t border-stone-100 py-2.5 text-sm first:border-t-0 sm:grid-cols-[10rem_1fr_12rem_2.75rem] ${
                 isHidden ? "opacity-40" : ""
               }`}
             >
